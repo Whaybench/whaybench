@@ -7,6 +7,11 @@ names another step.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
+Themes come in light and dark with well-known colour combinations, carry their names in other languages, and
+the theme list is ordered by a grade you set.
+
 ### Added
 - The theme list is ordered by grade (0 top, 9 bottom), then by the name shown. Light starts at 3, Dark at 4, Flat at
   5, any other theme at 7; change a grade (1 to 9) beside the theme in Theme settings. A theme an update of Whaybench
