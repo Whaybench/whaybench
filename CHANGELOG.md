@@ -8,6 +8,8 @@ names another step.
 ## [Unreleased]
 
 ### Added
+- A theme can give its name in other languages (`names` in theme.json, by language code). `Save as new theme…` writes
+  the name typed in the language the person uses and keeps the other languages' names.
 - Light and Dark: two themes of one shape that uses every depth setting (shadow fall, raised panels behind,
   border light and shade, title bar gloss, surface light and vignette), each with four well-known colour
   combinations to choose from: Catppuccin Latte, Solarized Light, Gruvbox Light, Rosé Pine Dawn; Dracula, Catppuccin

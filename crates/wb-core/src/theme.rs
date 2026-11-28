@@ -352,13 +352,22 @@ pub fn reset(data: &Data, name: &str) -> std::io::Result<()> {
 }
 
 /// A new theme from the one in force and what was changed in it: a new add-on folder, its id returned.
-pub fn save_as(data: &Data, from: &str, name: &str) -> std::io::Result<String> {
+pub fn save_as(data: &Data, from: &str, name: &str) -> std::io::Result<String> { save_as_in(data, from, name, crate::i18n::lang()) }
+
+/// `lang`: the language the person uses, the one the name typed is in.
+fn save_as_in(data: &Data, from: &str, name: &str, lang: &str) -> std::io::Result<String> {
     let name = name.trim();
     if name.is_empty() { return Err(std::io::Error::other("a theme needs a name")); }
     let base = if from == DEFAULT { DEFAULT_TEXT.to_string() } else { fs::read_to_string(folder(data, from).join("theme.json"))? };
     let mut theme: Value = serde_json::from_str(&base).map_err(std::io::Error::other)?;
     if let Some(over) = fs::read_to_string(settings_file(data, from)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) { merge(&mut theme, &over); }
-    theme["name"] = name.into();
+    // The name typed is in the person's language: in English it is `name`, else that language's in `names`, so
+    // English keeps its own and the other languages keep the old theme's.
+    if lang == crate::i18n::DEFAULT || !theme.is_object() { theme["name"] = name.into(); }
+    else if let Some(o) = theme.as_object_mut() {
+        if !o.get("names").is_some_and(Value::is_object) { o.insert("names".into(), Value::Object(Default::default())); }
+        o["names"][lang] = name.into();
+    }
     let slug: String = name.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     let slug = slug.trim_matches('-').to_string();
     let stem = if valid_id(&slug) { slug } else { "theme".to_string() };
@@ -400,13 +409,19 @@ fn merge(into: &mut Value, over: &Value) {
     }
 }
 
+/// The name a theme gives itself in a language: from its `names`, else its English `name`.
+fn own_name(v: &Value, lang: &str) -> Option<String> {
+    let text = |x: Option<&Value>| x.and_then(Value::as_str).filter(|n| !n.is_empty()).map(String::from);
+    text(v.get("names").and_then(|m| m.get(lang))).or_else(|| text(v.get("name")))
+}
+
 /// The themes there are now, default first: their id and the name the menu shows.
 pub fn list(data: &Data) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = fs::read_dir(data.root.join("addons/themes")).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).filter_map(|e| {
         let id = e.file_name().to_string_lossy().to_string();
         if !valid_id(&id) { return None; }
         let v: Value = serde_json::from_str(&fs::read_to_string(e.path().join("theme.json")).ok()?).ok()?;
-        let name = crate::i18n::name_in_language(&format!("theme-{id}")).or_else(|| v.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(String::from)).unwrap_or_else(|| id.clone());
+        let name = crate::i18n::name_in_language(&format!("theme-{id}")).or_else(|| own_name(&v, crate::i18n::lang())).unwrap_or_else(|| id.clone());
         Some((id, name))
     }).collect();
     found.sort();
@@ -458,6 +473,14 @@ mod tests {
         Data::new(dir)
     }
     #[test]
+    fn a_theme_names_itself_in_a_language() {
+        let v: Value = serde_json::from_str(r#"{"name": "Rose", "names": {"ko": "Rose in ko", "fr": ""}}"#).unwrap();
+        assert_eq!(own_name(&v, "ko").as_deref(), Some("Rose in ko"));
+        assert_eq!(own_name(&v, "fr").as_deref(), Some("Rose"), "an empty name is no name");
+        assert_eq!(own_name(&v, "en").as_deref(), Some("Rose"));
+        assert_eq!(own_name(&serde_json::json!({}), "ko"), None, "then the folder name");
+    }
+    #[test]
     fn the_default_is_in_the_program_and_dark_is_an_add_on() {
         let d = scratch("seed");
         assert!(Theme::load(&d, DEFAULT).is_some_and(|t| t.gap > 0.0 && t.radius > 0.0 && t.border_width > 0.0));
@@ -480,8 +503,19 @@ mod tests {
         let t = Theme::load(&d, "flat").unwrap();
         assert_eq!((t.radius, t.font.as_str()), (6.0, "Noto Sans"));
         assert_eq!(t.value("radius"), Value::from(6.0));
-        let id = save_as(&d, "flat", "ÄÖ").unwrap();
+        fs::write(folder(&d, "flat").join("theme.json"), r#"{"format": 1, "name": "Flat", "names": {"ko": "Flat in ko", "fr": "Plat"}}"#).unwrap();
+        let id = save_as_in(&d, "flat", "ÄÖ", "en").unwrap();
         assert_eq!(id, "theme");
+        let read = |id: &str| -> Value { serde_json::from_str(&fs::read_to_string(folder(&d, id).join("theme.json")).unwrap()).unwrap() };
+        assert_eq!((read(&id)["name"].as_str(), read(&id)["names"]["ko"].as_str()), (Some("ÄÖ"), Some("Flat in ko")), "in English, only the English name");
+        let ko = save_as_in(&d, "flat", "Mine in ko", "ko").unwrap();
+        assert_eq!(ko, "mine-in-ko");
+        assert_eq!((read(&ko)["name"].as_str(), read(&ko)["names"]["ko"].as_str(), read(&ko)["names"]["fr"].as_str()), (Some("Flat"), Some("Mine in ko"), Some("Plat")), "in Korean, only the Korean name");
+        fs::remove_dir_all(folder(&d, &ko)).unwrap();
+        fs::write(folder(&d, "flat").join("theme.json"), r#"{"format": 1, "name": "Flat"}"#).unwrap();
+        let ko = save_as_in(&d, "flat", "Mine in ko", "ko").unwrap();
+        assert_eq!(read(&ko)["names"]["ko"].as_str(), Some("Mine in ko"), "names made when the theme had none");
+        fs::remove_dir_all(folder(&d, &ko)).unwrap();
         assert_eq!(save_as(&d, "flat", "Flat Two").unwrap(), "flat-two");
         let mine = Theme::load(&d, &id).unwrap();
         assert_eq!((mine.radius, mine.font.as_str()), (6.0, "Noto Sans"));

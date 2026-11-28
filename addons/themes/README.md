@@ -13,7 +13,7 @@ A theme is an add-on: one folder, one theme. Delete the folder and the theme and
 - A folder appears under `Settings → Theme`. Changes to the file show within 2 seconds.
 - Before a theme is chosen, and when the theme in use is deleted, Light is in force; without it, the default the
   program holds. The default is not in the list while any theme folder is there.
-- `name` is in English. A language add-on can translate it with the key `theme-<theme id>`.
+- `name` is in English; `names` gives it in other languages (`{ "ko": "..." }`). A language add-on can also translate it with the key `theme-<theme id>`, which comes first.
 
 The quickest way is to copy `flat/theme.json` and change it.
 
@@ -37,7 +37,8 @@ A missing key takes the default in the tables below. Unknown keys are ignored. A
 | Key | Value | Meaning |
 |---|---|---|
 | `format` | number, now 1 | Version of this file format |
-| `name` | text | Name in the menu; without one, the folder name |
+| `name` | text | Name in the menu, in English; without one, the folder name |
+| `names` | language: text | The name in other languages, by language code |
 | `version` | text | Version of the theme |
 | `palette` | name: colour | Colours to call by name below |
 | `base` | see below | The four base colours |
@@ -182,4 +183,4 @@ A language add-on can name a setting `theme-<theme id>-<key>` and a choice `them
 
 ## `settings.json`
 
-Same shape, only some keys; it lies over `theme.json`. The program writes what the person changes in `Settings → Theme settings…` here; `Save as new theme…` makes a new folder from `theme.json` with these values in it. Theme makers do not include it.
+Same shape, only some keys; it lies over `theme.json`. The program writes what the person changes in `Settings → Theme settings…` here; `Save as new theme…` makes a new folder from `theme.json` with these values in it, and the name typed goes in the language the person uses (`name` in English, else that language in `names`). Theme makers do not include it.
