@@ -72,8 +72,10 @@ pub fn install_bundled(data: &Data) -> Vec<String> {
         let dir = root.join(place);
         if before.iter().any(|d| d == place) && !dir.exists() { continue; }
         if fs::read_to_string(dir.join(file)).ok().as_deref() == Some(text) { if !done.iter().any(|d| d == place) { done.push(place.to_string()); } continue; }
-        // A folder of that name already there (the person's own) is not something an update brought.
+        // A folder of that name already there on a Whaybench used before, not one this program put in, is the person's
+        // own (a theme saved or downloaded under the name a later version gives a bundled one): left as it is.
         let was_there = dir.exists();
+        if was_there && used_before && !before.iter().any(|d| d == place) { continue; }
         if fs::create_dir_all(&dir).is_ok() && fs::write(dir.join(file), text).is_ok() && !done.iter().any(|d| d == place) {
             done.push(place.to_string());
             if let Some(id) = place.strip_prefix("themes/") && used_before && !was_there && !before.iter().any(|d| d == place) && !fresh.iter().any(|f| f == id) { fresh.push(id.to_string()); }

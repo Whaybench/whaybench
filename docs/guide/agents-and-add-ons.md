@@ -128,9 +128,10 @@ review the text again.
 Whaybench refreshes bundled add-on files at startup and keeps your theme and map style settings beside them.
 For changes to a bundled add-on's own files, make a copy under a new folder name.
 
-To remove an add-on, delete its folder. A deleted bundled folder stays deleted. A missing theme or map style
-falls back to **Default**. A removed language falls back to **English** after restart. Documents already made
-from a removed template stay in their projects. Sessions that use a removed agent need that add-on to reopen.
+To remove an add-on, delete its folder. A deleted bundled folder stays deleted. A missing theme falls back to
+**Light**, a missing map style to **Default**. A removed language falls back to **English** after restart. Documents
+already made from a removed template stay in their projects. Sessions that use a removed agent need that add-on to
+reopen.
 
 ## Add another agent
 

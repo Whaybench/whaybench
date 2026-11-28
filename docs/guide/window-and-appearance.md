@@ -80,7 +80,7 @@ skips its tabs.
 ## Choose and edit a theme
 
 Choose a theme under **Settings → Theme**. It applies right away. If your selected theme is missing, Whaybench
-uses **Default**.
+uses **Light** (or, when no theme is installed at all, the default it holds).
 
 Open **Settings → Theme settings…** to change fonts, colours, panel shape, and other details. Edits apply as you
 make them. Choose **Clear changes (theme defaults)** to restore the selected theme's original settings.

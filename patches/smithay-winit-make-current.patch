@@ -1,0 +1,15 @@
+--- a/src/backend/winit/mod.rs
++++ b/src/backend/winit/mod.rs
+@@ -883,3 +883,12 @@
+     /// An input method event from the host compositor.
+     Ime(winit::event::Ime),
+ }
++
++impl WinitGraphicsBackend<GlesRenderer> {
++    /// Makes the window's surface current on the renderer's context, as drawing does: off-screen drawing leaves the
++    /// context on another target, and the buffer age asked then is unknown. True when it is current.
++    pub fn make_current(&mut self) -> bool {
++        // Two fields borrowed apart: the context the renderer holds and the surface of the window.
++        unsafe { self.renderer.egl_context().make_current_with_surface(&self.egl_surface) }.is_ok()
++    }
++}

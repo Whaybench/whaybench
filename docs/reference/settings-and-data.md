@@ -63,8 +63,9 @@ If **Preferences** finds malformed settings, it loads defaults and tries to set 
 
 ## Change the theme
 
-Choose **Settings → Theme**. The selection is `active` in `theme.json`. The default ID is `default`. If a selected
-theme is unavailable, Whaybench uses **Default**.
+Choose **Settings → Theme**. The selection is `active` in `theme.json`. Before a theme is chosen, and if the
+selected theme is unavailable, Whaybench uses **Light**; only when no theme folder is there, the default it holds
+(`default`), which the list does not offer otherwise.
 
 The list is ordered by grade, 0 at the top and 9 at the bottom, and by the name shown within a grade. Whaybench gives a
 theme its grade when it first sees its folder: Light 3, Dark 4, Flat 5, any other 7 (a theme you download or save as

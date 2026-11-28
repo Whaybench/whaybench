@@ -838,6 +838,7 @@ mod tests {
         drop("themes/flat");
         fs::write(folder(&d, "flat").join("theme.json"), r#"{"format": 1, "name": "Mine"}"#).unwrap();
         assert!(crate::addons::install_bundled(&d).is_empty());
+        assert!(fs::read_to_string(folder(&d, "flat").join("theme.json")).unwrap().contains("Mine"), "the person's theme is not written over");
     }
     #[test]
     fn at_grade_0_the_newest_first_three_at_most() {

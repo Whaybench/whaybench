@@ -25,6 +25,7 @@ names another step.
   theme is chosen and when the chosen one is deleted.
 
 ### Fixed
+- An update no longer writes a bundled theme over a folder of the same name a person made or downloaded.
 - The window's buffer age is asked with its surface current, so a frame after off-screen drawing is not drawn whole.
 
 ## [0.9.11] - 2026-11-28
