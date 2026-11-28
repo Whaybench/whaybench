@@ -371,7 +371,9 @@ fn save_as_in(data: &Data, from: &str, name: &str, lang: &str) -> std::io::Resul
     let slug: String = name.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     let slug = slug.trim_matches('-').to_string();
     let stem = if valid_id(&slug) { slug } else { "theme".to_string() };
-    let id = (0..).map(|n| if n == 0 { stem.clone() } else { format!("{stem}-{n}") }).find(|id| valid_id(id) && !folder(data, id).exists()).unwrap();
+    // Not a theme the program brings, though deleted: it would be written over at the next start.
+    let id = (0..).map(|n| if n == 0 { stem.clone() } else { format!("{stem}-{n}") })
+        .find(|id| valid_id(id) && !folder(data, id).exists() && !crate::addons::bundled(&format!("themes/{id}"))).unwrap();
     write_json(&folder(data, &id).join("theme.json"), &theme)?;
     Ok(id)
 }
@@ -415,7 +417,253 @@ fn own_name(v: &Value, lang: &str) -> Option<String> {
     text(v.get("names").and_then(|m| m.get(lang))).or_else(|| text(v.get("name")))
 }
 
-/// The themes there are now, default first: their id and the name the menu shows.
+/// Where a theme stands in the list, 0 the highest and 9 the lowest; themes of a grade by name, those of grade 0 the
+/// newest first. Grades are this Whaybench's own, not a theme's: each is given when its folder is first seen (Light 3,
+/// Dark 4, Flat 5, any other 7, a theme downloaded or made too) and changed in the theme settings to 1 to 9. Grade 0
+/// is the program's: a theme an update brings (one the bundled add-ons put in for the first time, `welcome`) comes in
+/// at 0, but not on a first start nor when the grades were lost; at most three at once (a fourth puts the oldest at 7),
+/// and it goes to 7 once it has been the theme in use for 15 minutes in all; the person can put it at 1 to 9 before.
+/// All is kept in `theme-grades.json` with an HMAC-SHA256 of its text under a key of this data folder
+/// (`theme-grades.key`): a file changed by hand, or missing, or without its key starts the grades again as on a first
+/// start. A grade goes with its theme's folder.
+pub const GRADES: std::ops::RangeInclusive<u8> = 0..=9;
+/// The grades the person can give.
+pub const PERSON_GRADES: std::ops::RangeInclusive<u8> = 1..=9;
+/// How long a new theme stays at grade 0 while in use, and how many can be there at once.
+pub const NEW_FOR_SECS: u64 = 15 * 60;
+const NEW_AT_ONCE: usize = 3;
+
+/// A theme at grade 0: the order it came in (higher is newer) and how long it has been in use, in seconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct New { pub order: u64, pub used: u64 }
+
+/// The kept grades, the themes at grade 0, the order number the next one to come in takes, and what a later version
+/// keeps here (left as it is).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Grades {
+    pub grades: std::collections::BTreeMap<String, u8>,
+    #[serde(default)]
+    pub new: std::collections::BTreeMap<String, New>,
+    #[serde(default)]
+    pub next: u64,
+    #[serde(flatten)]
+    pub later: serde_json::Map<String, Value>,
+}
+
+fn first_grade(id: &str) -> u8 { match id { "light" => 3, "dark" => 4, "flat" => 5, _ => 7 } }
+
+fn grades_file(data: &Data) -> PathBuf { data.root.join("theme-grades.json") }
+fn key_file(data: &Data) -> PathBuf { data.root.join("theme-grades.key") }
+/// In the cache, which the panels do not watch whole: taking the lock is no news to them.
+fn grades_lock(data: &Data) -> PathBuf { data.cache().join("theme-grades.lock") }
+
+/// This data folder's key: none when there is none yet; made (from the system's random source) only by a writer,
+/// under the grades' lock. A read that fails otherwise is an error, never taken for "no key".
+fn grades_key(data: &Data, make: bool) -> std::io::Result<Option<Vec<u8>>> {
+    match fs::read(key_file(data)) {
+        Ok(k) if k.len() >= 32 => Ok(Some(k)),
+        Ok(_) if !make => Ok(None),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ if !make => Ok(None),
+        _ => {
+            let mut k = vec![0u8; 32];
+            use std::io::Read;
+            fs::File::open("/dev/urandom")?.read_exact(&mut k)?;
+            crate::paths::write_atomic(&key_file(data), &k)?;
+            Ok(Some(k))
+        }
+    }
+}
+
+fn mac_of(key: &[u8], text: &str) -> Option<String> {
+    use hmac::{KeyInit, Mac};
+    let mut m = hmac::Hmac::<sha2::Sha256>::new_from_slice(key).ok()?;
+    m.update(text.as_bytes());
+    Some(m.finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// What the grades file holds: nothing (no file: a first start, or lost), grades that check, a file that does not
+/// check (a hand edit, or no key: as a first start), or a file or key that could not be read now (nothing is written
+/// then). The check is over the text as stored, so a later version's fields keep it checking.
+enum Kept { Nothing, Good(Grades), Bad, Unreadable }
+
+fn kept_grades(data: &Data) -> Kept {
+    let text = match fs::read_to_string(grades_file(data)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Kept::Nothing,
+        Err(_) => return Kept::Unreadable,
+    };
+    let key = match grades_key(data, false) { Ok(Some(k)) => k, Ok(None) => return Kept::Bad, Err(_) => return Kept::Unreadable };
+    let checked = || -> Option<Grades> {
+        let v: Value = serde_json::from_str(&text).ok()?;
+        let themes = v.get("themes")?;
+        let g: Grades = serde_json::from_value(themes.clone()).ok()?;
+        (g.grades.values().all(|x| GRADES.contains(x)) && mac_of(&key, &serde_json::to_string(themes).ok()?)? == v.get("mac")?.as_str()?).then_some(g)
+    };
+    checked().map_or(Kept::Bad, Kept::Good)
+}
+
+fn keep_grades(data: &Data, g: &Grades) -> std::io::Result<()> {
+    let themes = serde_json::to_value(g)?;
+    let key = grades_key(data, true)?.ok_or_else(|| std::io::Error::other("no key for the theme grades"))?;
+    let mac = mac_of(&key, &serde_json::to_string(&themes)?).ok_or_else(|| std::io::Error::other("no check for the theme grades"))?;
+    crate::paths::write_atomic(&grades_file(data), serde_json::to_string_pretty(&serde_json::json!({ "themes": themes, "mac": mac }))?)
+}
+
+/// The grades for the theme folders there are now, from the kept ones: first grades for folders new to them, none for
+/// folders gone; themes at grade 0 over their time or past three put at 7.
+fn settled(kept: Option<Grades>, ids: &[String]) -> Grades {
+    let kept = kept.unwrap_or_default();
+    let top = kept.new.values().map(|n| n.order + 1).max().unwrap_or(0);
+    let mut g = Grades { next: kept.next.max(top), later: kept.later.clone(), ..Default::default() };
+    for id in ids {
+        let grade = kept.grades.get(id).copied().unwrap_or_else(|| first_grade(id));
+        g.grades.insert(id.clone(), grade);
+        if grade == 0 { g.new.insert(id.clone(), kept.new.get(id).copied().unwrap_or_default()); }
+    }
+    let mut zero: Vec<(String, New)> = g.new.clone().into_iter().collect();
+    zero.sort_by_key(|(_, n)| std::cmp::Reverse(n.order));
+    for (k, (id, n)) in zero.iter().enumerate() {
+        if k >= NEW_AT_ONCE || n.used >= NEW_FOR_SECS { g.grades.insert(id.clone(), 7); g.new.remove(id); }
+    }
+    g
+}
+
+/// The folders of themes there are, whether or not their theme.json reads now: a grade goes only with its folder.
+fn theme_dirs(data: &Data) -> std::io::Result<Vec<String>> {
+    let dir = match fs::read_dir(data.root.join("addons/themes")) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut ids = Vec::new();
+    for e in dir { let e = e?; if e.path().is_dir() && let Some(id) = e.file_name().to_str().filter(|id| valid_id(id)) { ids.push(id.to_string()); } }
+    Ok(ids)
+}
+
+/// Reads, changes and writes the grades under one lock, so two programs at once lose nothing of each other's. `change`
+/// is told whether the grades were kept before (else this is as a first start). Nothing is written when the file or the
+/// folders could not be read.
+fn with_grades<T>(data: &Data, change: impl FnOnce(&mut Grades, bool) -> T) -> std::io::Result<T> {
+    crate::container::flocked(&grades_lock(data), || {
+        let kept = match kept_grades(data) { Kept::Good(g) => Some(g), Kept::Unreadable => return Err("the theme grades cannot be read".into()), _ => None };
+        let ids = theme_dirs(data).map_err(|e| e.to_string())?;
+        let before = kept.is_some();
+        let mut g = settled(kept, &ids);
+        let out = change(&mut g, before);
+        let g = settled(Some(g), &ids);
+        keep_grades(data, &g).map_err(|e| e.to_string())?;
+        Ok(out)
+    }).map_err(std::io::Error::other)
+}
+
+/// A write that failed (in this data folder) is tried again after a minute, not on every look at the list; told once a
+/// run.
+fn failed_lately(data: &Data, e: Option<&str>) -> bool {
+    static LAST: std::sync::Mutex<Vec<(PathBuf, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(e) = e {
+        last.retain(|(root, _)| *root != data.root);
+        last.push((data.root.clone(), std::time::Instant::now()));
+        if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) { record::warn("theme", "theme grades not kept", e, &[]); }
+        return true;
+    }
+    last.iter().any(|(root, t)| *root == data.root && t.elapsed() < std::time::Duration::from_secs(60))
+}
+
+/// The grades of the theme folders there are now, written again (under the lock) when that changed anything. When the
+/// file or the folders cannot be read now, the first grades for those that can, written nowhere.
+pub fn grades(data: &Data) -> Grades {
+    let kept = kept_grades(data);
+    let Ok(ids) = theme_dirs(data) else { return settled(None, &[]) };
+    let g = settled(match &kept { Kept::Good(g) => Some(g.clone()), _ => None }, &ids);
+    if matches!(&kept, Kept::Good(k) if *k == g) || matches!(kept, Kept::Unreadable) || failed_lately(data, None) { return g; }
+    with_grades(data, |g, _| g.clone()).unwrap_or_else(|e| { failed_lately(data, Some(&e.to_string())); g })
+}
+
+/// At a start, after the bundled add-ons were put in: the themes an update brought (`arrived`, in the program's order)
+/// come in at grade 0, the newest last, when the grades were kept before (not on a first start, nor when they were
+/// lost); and the grades are written, so they are there whatever runs next. Once written, they are no longer waiting.
+pub fn welcome(data: &Data, arrived: &[String]) {
+    let r = with_grades(data, |g, before| {
+        if !before { return; }
+        for id in arrived {
+            if !g.grades.contains_key(id) { continue; }
+            g.grades.insert(id.clone(), 0);
+            g.new.insert(id.clone(), New { order: g.next, used: 0 });
+            g.next += 1;
+        }
+    });
+    match r { Ok(()) => crate::addons::welcomed(data), Err(e) => { failed_lately(data, Some(&e.to_string())); } }
+}
+
+/// The person's grade for a theme, from the theme settings: 1 to 9 (a theme of grade 0 too; 0 is not theirs to give).
+pub fn set_grade(data: &Data, id: &str, grade: u8) -> std::io::Result<()> {
+    if !PERSON_GRADES.contains(&grade) || !valid_id(id) { return Err(std::io::Error::other("no such grade or theme")); }
+    with_grades(data, |g, _| {
+        if !g.grades.contains_key(id) { return Err(std::io::Error::other("no such theme")); }
+        g.grades.insert(id.to_string(), grade);
+        g.new.remove(id);
+        Ok(())
+    })?
+}
+
+/// The themes at grade 0 now, and their time in use, as kept (nothing is written).
+pub fn promoted(data: &Data) -> std::collections::BTreeMap<String, New> {
+    match kept_grades(data) { Kept::Good(g) => g.new, _ => Default::default() }
+}
+
+/// The theme chosen to be in use, or the one used when none is.
+pub fn active_id(data: &Data) -> String {
+    fs::read_to_string(active_file(data)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.get("active").and_then(Value::as_str).map(String::from)).unwrap_or_else(|| FIRST.to_string())
+}
+
+/// `secs` more of theme `id` in use: a theme at grade 0 counts toward its 15 minutes; any other is not written.
+pub fn count_use(data: &Data, id: &str, secs: u64) {
+    if !matches!(kept_grades(data), Kept::Good(g) if g.new.contains_key(id)) { return; }
+    if let Err(e) = with_grades(data, |g, _| if let Some(n) = g.new.get_mut(id) { n.used += secs; }) { failed_lately(data, Some(&e.to_string())); }
+}
+
+/// The time each theme is in use, while a theme is at grade 0 (else it has nothing to count): looked at every second;
+/// the time between two looks (at most two seconds of it: a stop of the program or the machine is not use) goes to the
+/// theme in use during it. Written when the theme changes, every minute, when a theme's 15 minutes are reached, and
+/// when Whaybench stops (each write wakes the panels that watch the data folder, so not more often). Only a theme whose theme.json reads counts (else the one shown is another).
+#[derive(Debug, Default)]
+pub struct UseClock { on: Option<String>, pending: f64, left: Option<f64> }
+
+impl UseClock {
+    /// One look: `active` the theme chosen now, `dt` seconds since the last look. False when no theme is at grade 0
+    /// any more: nothing more to count.
+    pub fn step(&mut self, data: &Data, active: &str, dt: f64) -> bool {
+        if self.on.is_some() { self.pending += dt.clamp(0.0, 2.0); }
+        let other = self.on.as_deref() != Some(active);
+        if other || self.pending >= 60.0 || self.left.is_some_and(|l| self.pending >= l) {
+            self.flush(data);
+            if other { self.on = Some(active.to_string()); self.pending = 0.0; }
+            let now = promoted(data);
+            self.left = self.on.as_ref().and_then(|id| now.get(id)).map(|n| NEW_FOR_SECS.saturating_sub(n.used) as f64);
+            return !now.is_empty();
+        }
+        true
+    }
+    /// What is counted and not yet written, written now.
+    pub fn flush(&mut self, data: &Data) {
+        let whole = self.pending.floor();
+        if let Some(id) = &self.on && self.left.is_some() && whole >= 1.0 && Theme::load(data, id).is_some() { count_use(data, id, whole as u64); }
+        self.pending -= whole;
+        self.left = self.left.map(|l| l - whole);
+    }
+}
+
+/// The clock of this program, for the thread that looks and for the stop that writes what is left.
+pub fn use_clock() -> &'static std::sync::Mutex<UseClock> {
+    static CLOCK: std::sync::OnceLock<std::sync::Mutex<UseClock>> = std::sync::OnceLock::new();
+    CLOCK.get_or_init(Default::default)
+}
+
+/// The themes there are now, by grade and then by the name the menu shows (in the person's language).
 pub fn list(data: &Data) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = fs::read_dir(data.root.join("addons/themes")).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).filter_map(|e| {
         let id = e.file_name().to_string_lossy().to_string();
@@ -424,7 +672,9 @@ pub fn list(data: &Data) -> Vec<(String, String)> {
         let name = crate::i18n::name_in_language(&format!("theme-{id}")).or_else(|| own_name(&v, crate::i18n::lang())).unwrap_or_else(|| id.clone());
         Some((id, name))
     }).collect();
-    found.sort();
+    let g = grades(data);
+    // At grade 0 the newest first, then by name.
+    found.sort_by_cached_key(|(id, name)| (g.grades.get(id).copied().unwrap_or(7), std::cmp::Reverse(g.new.get(id).map_or(0, |n| n.order)), name.to_lowercase(), id.clone()));
     // The default is not offered: Light's first colours are the same. Only when there is no theme folder at all.
     if found.is_empty() { found.push((DEFAULT.to_string(), crate::i18n::t("default").to_string())); }
     found
@@ -473,6 +723,137 @@ mod tests {
         Data::new(dir)
     }
     #[test]
+    fn grades_order_the_list_and_only_the_settings_change_them() {
+        let d = scratch("grades");
+        crate::addons::install_bundled(&d);
+        let put = |id: &str, json: &str| { fs::create_dir_all(folder(&d, id)).unwrap(); fs::write(folder(&d, id).join("theme.json"), json).unwrap(); };
+        put("zebra", r#"{"format": 1, "name": "Apple"}"#);
+        put("aardvark", r#"{"format": 1, "name": "Zoo"}"#);
+        let ids = |d: &Data| list(d).into_iter().map(|x| x.0).collect::<Vec<_>>();
+        assert_eq!(ids(&d), ["light", "dark", "flat", "zebra", "wada-sanzo", "aardvark"], "a first start: first grades, no 0");
+        assert!(set_grade(&d, "aardvark", 0).is_err(), "grade 0 is not the person's to give");
+        set_grade(&d, "aardvark", 1).unwrap();
+        set_grade(&d, "light", 9).unwrap();
+        assert_eq!(ids(&d), ["aardvark", "dark", "flat", "zebra", "wada-sanzo", "light"]);
+        // A theme.json that does not read for a while keeps its grade: it goes only with the folder.
+        put("aardvark", "{ broken");
+        assert_eq!(grades(&d).grades.get("aardvark"), Some(&1));
+        put("aardvark", r#"{"format": 1, "name": "Zoo"}"#);
+        assert_eq!(ids(&d)[0], "aardvark");
+        // A file that cannot be read now is not written over.
+        use std::os::unix::fs::PermissionsExt;
+        let file = grades_file(&d);
+        let before = fs::read_to_string(&file).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read(&file).is_err() {
+            let _ = grades(&d);
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), before);
+        } else { fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap(); }
+        // Changed by hand, the file does not check: the grades start again as on a first start.
+        assert!(before.contains("\"light\": 9"));
+        fs::write(&file, before.replace("\"light\": 9", "\"light\": 1")).unwrap();
+        assert_eq!(ids(&d), ["light", "dark", "flat", "zebra", "wada-sanzo", "aardvark"]);
+        // A field a later version adds keeps the file checking, and is kept when this one writes.
+        set_grade(&d, "zebra", 2).unwrap();
+        let mut v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        v["themes"]["later"] = serde_json::json!(1);
+        v["mac"] = mac_of(&grades_key(&d, false).unwrap().unwrap(), &serde_json::to_string(&v["themes"]).unwrap()).unwrap().into();
+        fs::write(&file, v.to_string()).unwrap();
+        assert_eq!(grades(&d).grades["zebra"], 2);
+        set_grade(&d, "zebra", 3).unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains("\"later\": 1"));
+        // A grade goes with its folder: the theme downloaded again starts at 7.
+        fs::remove_dir_all(folder(&d, "zebra")).unwrap();
+        assert!(!grades(&d).grades.contains_key("zebra"));
+        put("zebra", r#"{"format": 1, "name": "Apple"}"#);
+        assert_eq!(grades(&d).grades["zebra"], 7);
+        assert!(set_grade(&d, "zebra", 10).is_err());
+    }
+    #[test]
+    fn a_theme_an_update_brings_comes_in_at_grade_0_and_leaves_after_15_minutes_in_use() {
+        let d = scratch("welcome");
+        // A first start: the program's themes, none at 0, the grades written.
+        assert!(crate::addons::install_bundled(&d).is_empty());
+        welcome(&d, &[]);
+        assert!(promoted(&d).is_empty() && grades_file(&d).exists());
+        // An update brings Wada Sanzo (as if it were new: not in the record of what was put in).
+        let marker = d.root.join("addons/installed.json");
+        let done: Vec<String> = serde_json::from_str(&fs::read_to_string(&marker).unwrap()).unwrap();
+        fs::write(&marker, serde_json::to_string(&done.iter().filter(|p| *p != "themes/wada-sanzo").collect::<Vec<_>>()).unwrap()).unwrap();
+        fs::remove_dir_all(folder(&d, "wada-sanzo")).unwrap();
+        let _ = grades(&d);
+        let arrived = crate::addons::install_bundled(&d);
+        assert_eq!(arrived, ["wada-sanzo"]);
+        welcome(&d, &arrived);
+        assert_eq!(list(&d)[0].0, "wada-sanzo", "at the top");
+        assert!(!d.root.join("addons/arriving.json").exists(), "welcomed: no longer waiting");
+        // A copy saved under a bundled theme's name takes another; a bundled theme back from the trash is not an update's.
+        fs::remove_dir_all(folder(&d, "flat")).unwrap();
+        let _ = grades(&d);
+        assert_ne!(save_as(&d, "light", "Flat").unwrap(), "flat");
+        fs::create_dir_all(folder(&d, "flat")).unwrap();
+        fs::write(folder(&d, "flat").join("theme.json"), r#"{"format": 1, "name": "Flat"}"#).unwrap();
+        assert_eq!(grades(&d).grades["flat"], 5);
+        // In use: counted to the second, written every minute and at 900 s; a gap past 2 s is not use.
+        save_active(&d, "wada-sanzo").unwrap();
+        let mut c = UseClock::default();
+        assert!(c.step(&d, "wada-sanzo", 0.0));
+        for _ in 0..899 { assert!(c.step(&d, "wada-sanzo", 1.0)); }
+        assert_eq!(promoted(&d)["wada-sanzo"].used, 840, "written every minute");
+        c.flush(&d);
+        assert_eq!((promoted(&d)["wada-sanzo"].used, grades(&d).grades["wada-sanzo"]), (899, 0), "and when Whaybench stops");
+        // A gap of 600 s (the machine stopped) counts 2: 901, out at once.
+        assert!(!c.step(&d, "wada-sanzo", 600.0), "nothing at 0 any more: nothing more to count");
+        assert_eq!(grades(&d).grades["wada-sanzo"], 7, "15 minutes: out");
+    }
+    #[test]
+    fn an_update_s_theme_waits_for_its_grade_and_never_takes_a_person_s_folder() {
+        let d = scratch("arriving");
+        crate::addons::install_bundled(&d);
+        welcome(&d, &[]);
+        let marker = d.root.join("addons/installed.json");
+        let drop = |place: &str| {
+            let done: Vec<String> = serde_json::from_str(&fs::read_to_string(&marker).unwrap()).unwrap();
+            fs::write(&marker, serde_json::to_string(&done.iter().filter(|p| *p != place).collect::<Vec<_>>()).unwrap()).unwrap();
+        };
+        // Brought while the grades cannot be read: it waits, and comes in at 0 at the next start.
+        drop("themes/wada-sanzo");
+        fs::remove_dir_all(folder(&d, "wada-sanzo")).unwrap();
+        let _ = grades(&d);
+        let key = d.root.join("theme-grades.key");
+        let k = fs::read(&key).unwrap();
+        fs::remove_file(&key).unwrap();
+        fs::create_dir(&key).unwrap();
+        assert_eq!(crate::addons::install_bundled(&d), ["wada-sanzo"]);
+        welcome(&d, &["wada-sanzo".to_string()]);
+        assert!(d.root.join("addons/arriving.json").exists(), "not welcomed: still waiting");
+        fs::remove_dir(&key).unwrap();
+        fs::write(&key, k).unwrap();
+        let arrived = crate::addons::install_bundled(&d);
+        assert_eq!(arrived, ["wada-sanzo"]);
+        welcome(&d, &arrived);
+        assert_eq!(grades(&d).grades["wada-sanzo"], 0);
+        // A folder of that name already there is the person's: not an update's.
+        drop("themes/flat");
+        fs::write(folder(&d, "flat").join("theme.json"), r#"{"format": 1, "name": "Mine"}"#).unwrap();
+        assert!(crate::addons::install_bundled(&d).is_empty());
+    }
+    #[test]
+    fn at_grade_0_the_newest_first_three_at_most() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut g = settled(None, &ids(&["a", "b", "c", "d"]));
+        for (k, id) in ["a", "b", "c", "d"].iter().enumerate() { g.grades.insert(id.to_string(), 0); g.new.insert(id.to_string(), New { order: k as u64, used: 0 }); }
+        let g = settled(Some(g), &ids(&["a", "b", "c", "d"]));
+        assert_eq!((g.grades["a"], g.grades["b"], g.grades["c"], g.grades["d"]), (7, 0, 0, 0), "the oldest goes");
+        assert_eq!(g.next, 4, "the next comes after the newest");
+        let mut g = g;
+        g.new.get_mut("c").unwrap().used = NEW_FOR_SECS - 1;
+        assert_eq!(settled(Some(g.clone()), &ids(&["a", "b", "c", "d"])).grades["c"], 0);
+        g.new.get_mut("c").unwrap().used = NEW_FOR_SECS;
+        assert_eq!(settled(Some(g), &ids(&["a", "b", "c", "d"])).grades["c"], 7);
+    }
+    #[test]
     fn a_theme_names_itself_in_a_language() {
         let v: Value = serde_json::from_str(r#"{"name": "Rose", "names": {"ko": "Rose in ko", "fr": ""}}"#).unwrap();
         assert_eq!(own_name(&v, "ko").as_deref(), Some("Rose in ko"));
@@ -490,8 +871,8 @@ mod tests {
         assert_ne!(dark.surface_top, Theme::load(&d, DEFAULT).unwrap().surface_top);
         assert_eq!(dark.border_width, 1.0);
         let ids: Vec<String> = list(&d).into_iter().map(|x| x.0).collect();
-        assert_eq!(ids, vec!["dark", "flat", "light", "wada-sanzo"], "the default is not offered");
-        assert_eq!(list(&d)[0].1, "Dark", "the name in the theme file");
+        assert_eq!(ids, vec!["light", "dark", "flat", "wada-sanzo"], "by first grade (3, 4, 5, 7); the default is not offered");
+        assert_eq!(list(&d)[1].1, "Dark", "the name in the theme file");
         assert_eq!(load_active(&d).name, FIRST, "before a theme is chosen");
     }
     #[test]

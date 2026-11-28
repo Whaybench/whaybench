@@ -171,6 +171,8 @@ fn run(data: paths::Data, apps: Vec<String>, no_session: bool) -> Result<(), Str
 
     let again = std::env::args().skip(1).collect::<Vec<_>>();
     let result = start::prepare().and_then(|_| serve(&data, &run_id, apps, no_session));
+    // The time in use counted and not yet written, before a stop or a restart.
+    wb_core::theme::use_clock().lock().unwrap_or_else(|p| p.into_inner()).flush(&data);
     match &result {
         Ok(how) => record::decide("run", "ended", "the program ended", &[("took", format!("{}s", began.elapsed().as_secs())), ("how", how.clone())]),
         Err(e) => record::error("run", "start failed", &[("error", e.clone())]),
@@ -222,7 +224,25 @@ const ENV_AGAIN: &str = "WHAYBENCH_AGAIN";
 fn serve(data: &paths::Data, run_id: &str, apps: Vec<String>, no_session: bool) -> Result<String, String> {
     let mut event_loop: EventLoop<App> = EventLoop::try_new().map_err(|e| e.to_string())?;
     let display: Display<App> = Display::new().map_err(|e| e.to_string())?;
-    wb_core::addons::install_bundled(data);
+    // The themes an update brought come in at grade 0, and the grades are written whatever runs next.
+    let arrived = wb_core::addons::install_bundled(data);
+    wb_core::theme::welcome(data, &arrived);
+    // How long a theme at grade 0 is in use, to the second, while there is one (most runs: none, and no thread).
+    if !wb_core::theme::promoted(data).is_empty() {
+        let data = data.clone();
+        let spawned = std::thread::Builder::new().name("theme use".into()).spawn(move || {
+            let mut last = std::time::Instant::now();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let now = std::time::Instant::now();
+                let dt = now.duration_since(last).as_secs_f64();
+                last = now;
+                let mut clock = wb_core::theme::use_clock().lock().unwrap_or_else(|p| p.into_inner());
+                if !clock.step(&data, &wb_core::theme::active_id(&data), dt) { break; }
+            }
+        });
+        if let Err(e) = spawned { record::warn("theme", "theme use not counted", &e.to_string(), &[]); }
+    }
     let saved = state::read_layout(data);
     let mut state = App::new(&mut event_loop, display, data.clone(), saved);
 

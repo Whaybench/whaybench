@@ -6,7 +6,8 @@ use std::fs;
 use serde_json::Value;
 use crate::{log as record, paths::Data};
 
-/// The add-ons the program brings: where, file, content.
+/// The add-ons the program brings: where, file, content. A new theme goes after the last theme: themes an update brings
+/// together come in at grade 0 in this order, the later the newer.
 const BUNDLED: [(&str, &str, &str); 18] = [
     ("languages/ko", "messages.ftl", include_str!("../../../addons/languages/ko/messages.ftl")),
     ("languages/ko", "language.json", include_str!("../../../addons/languages/ko/language.json")),
@@ -50,20 +51,33 @@ pub fn bundled_as_is(data: &Data, place: &str) -> bool {
     !mine.is_empty() && mine.iter().all(|(p, f, text)| fs::read_to_string(data.root.join("addons").join(p).join(f)).ok().as_deref() == Some(*text))
 }
 
-pub fn install_bundled(data: &Data) {
+/// Returns the themes an update brought: put in for the first time, where no folder of that name was, on a Whaybench
+/// used before (one with a record of what it put in), by id in the program's order; with those brought before and not
+/// yet welcomed (`welcomed` clears them), so a start that could not give them their grade gives it at the next.
+pub fn install_bundled(data: &Data) -> Vec<String> {
     let root = data.root.join("addons");
     for (kind, text) in GUIDES {
-        if let Err(e) = fs::create_dir_all(root.join(kind)) { record::warn("run", "add-on folder not made", &e.to_string(), &[]); return; }
+        if let Err(e) = fs::create_dir_all(root.join(kind)) { record::warn("run", "add-on folder not made", &e.to_string(), &[]); return Vec::new(); }
         let _ = fs::write(root.join(kind).join("README.md"), text);
     }
     let marker = root.join("installed.json");
-    let mut done: Vec<String> = fs::read_to_string(&marker).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let kept: Option<Vec<String>> = fs::read_to_string(&marker).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let used_before = kept.is_some();
+    let mut done: Vec<String> = kept.unwrap_or_default();
     let before = done.clone();
+    let arriving = root.join("arriving.json");
+    let mut fresh: Vec<String> = fs::read_to_string(&arriving).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let waiting = fresh.len();
     for (place, file, text) in BUNDLED {
         let dir = root.join(place);
         if before.iter().any(|d| d == place) && !dir.exists() { continue; }
         if fs::read_to_string(dir.join(file)).ok().as_deref() == Some(text) { if !done.iter().any(|d| d == place) { done.push(place.to_string()); } continue; }
-        if fs::create_dir_all(&dir).is_ok() && fs::write(dir.join(file), text).is_ok() && !done.iter().any(|d| d == place) { done.push(place.to_string()); }
+        // A folder of that name already there (the person's own) is not something an update brought.
+        let was_there = dir.exists();
+        if fs::create_dir_all(&dir).is_ok() && fs::write(dir.join(file), text).is_ok() && !done.iter().any(|d| d == place) {
+            done.push(place.to_string());
+            if let Some(id) = place.strip_prefix("themes/") && used_before && !was_there && !before.iter().any(|d| d == place) && !fresh.iter().any(|f| f == id) { fresh.push(id.to_string()); }
+        }
     }
     // A file an older version brought and this one does not is removed; what the program wrote beside them stays.
     for place in done.iter().filter(|p| BUNDLED.iter().any(|(b, _, _)| b == p)) {
@@ -77,7 +91,15 @@ pub fn install_bundled(data: &Data) {
     }
     // What a person making a language starts from; it is not a language.
     let _ = fs::write(root.join("languages/en.ftl"), include_str!("../../../config/lang/en.ftl"));
+    if fresh.len() > waiting { let _ = crate::paths::write_atomic(&arriving, Value::from(fresh.clone()).to_string()); }
     let _ = crate::paths::write_atomic(&marker, Value::from(done).to_string());
+    fresh
+}
+
+/// The themes an update brought have their grade: no longer waiting.
+pub fn welcomed(data: &Data) {
+    let file = data.root.join("addons/arriving.json");
+    if file.exists() { let _ = fs::remove_file(file); }
 }
 
 #[cfg(test)]

@@ -8,6 +8,10 @@ names another step.
 ## [Unreleased]
 
 ### Added
+- The theme list is ordered by grade (0 top, 9 bottom), then by the name shown. Light starts at 3, Dark at 4, Flat at
+  5, any other theme at 7; change a grade (1 to 9) beside the theme in Theme settings. A theme an update of Whaybench
+  brings comes in at grade 0 (three at most, newest first) and goes to 7 after 15 minutes in use; never on a first
+  start. Grades are kept with a check, so a file edited by hand starts them again as on a first start.
 - A theme can give its name in other languages (`names` in theme.json, by language code). `Save as new theme…` writes
   the name typed in the language the person uses and keeps the other languages' names.
 - Light and Dark: two themes of one shape that uses every depth setting (shadow fall, raised panels behind,

@@ -290,25 +290,63 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     whole.append(&keys);
     win.set_child(Some(&whole));
 
-    let shown: Rc<RefCell<(String, Vec<String>)>> = Rc::default();
+    // What the window shows: the theme in use, and the list with each theme's grade.
+    #[allow(clippy::type_complexity)]
+    let shown: Rc<RefCell<(String, Vec<(String, u8)>)>> = Rc::default();
+    // The theme whose grade was changed last: its row keeps the focus when the list is made again in its new order.
+    let changed: Rc<RefCell<Option<String>>> = Rc::default();
     let refresh = {
-        let (d, list, holder, shown) = (d.clone(), list.clone(), holder.clone(), shown.clone());
+        let (d, list, holder, shown, changed) = (d.clone(), list.clone(), holder.clone(), shown.clone(), changed.clone());
         move |force: bool| {
             let active = theme::load_active(&d).name;
             let themes = theme::list(&d);
-            let ids: Vec<String> = themes.iter().map(|x| x.0.clone()).collect();
-            if !force && *shown.borrow() == (active.clone(), ids.clone()) { return; }
-            *shown.borrow_mut() = (active.clone(), ids);
+            let grades = theme::grades(&d);
+            let now: Vec<(String, u8)> = themes.iter().map(|x| (x.0.clone(), grades.grades.get(&x.0).copied().unwrap_or(u8::MAX))).collect();
+            if !force && *shown.borrow() == (active.clone(), now.clone()) { return; }
+            // The settings of the theme in use are made again only when it is another theme (or asked): a grade
+            // moving leaves a value being typed there.
+            let other = force || shown.borrow().0 != active;
+            *shown.borrow_mut() = (active.clone(), now);
             while let Some(r) = list.row_at_index(0) { list.remove(&r); }
+            // Once: a later rebuild (another theme chosen, a grade the program changed) leaves the focus where it is.
+            let focus = changed.borrow_mut().take();
             for (id, name) in &themes {
                 let row = gtk::ListBoxRow::new();
-                row.set_child(Some(&gtk::Label::builder().label(name).halign(gtk::Align::Start).build()));
+                let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                line.append(&gtk::Label::builder().label(name).halign(gtk::Align::Start).hexpand(true).build());
+                // Its grade: the person gives 1 to 9; a new theme the program put at 0 shows 0 until moved. The list
+                // and the menu follow it (the list again when the grades file changes).
+                if let Some(&g) = grades.grades.get(id) {
+                    let numbers: Vec<u8> = (g == 0).then_some(0).into_iter().chain(theme::PERSON_GRADES).collect();
+                    let labels: Vec<String> = numbers.iter().map(u8::to_string).collect();
+                    let pick = gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+                    pick.set_selected(numbers.iter().position(|&n| n == g).unwrap_or(0) as u32);
+                    pick.set_tooltip_text(Some(t("themeset-grade")));
+                    let (d, id, changed, kept) = (d.clone(), id.clone(), changed.clone(), std::cell::Cell::new(g));
+                    pick.connect_selected_notify(move |p| {
+                        let Some(&n) = numbers.get(p.selected() as usize) else { return };
+                        if n == kept.get() || n == 0 { return; }
+                        match theme::set_grade(&d, &id, n) {
+                            Ok(()) => { kept.set(n); *changed.borrow_mut() = Some(id.clone()); }
+                            // Not kept: the number kept shows again.
+                            Err(e) => {
+                                status::say(&d, &wb_core::i18n::f("themeset-grade-failed", &[("e", e.to_string())]), 8);
+                                p.set_selected(numbers.iter().position(|&x| x == kept.get()).unwrap_or(0) as u32);
+                            }
+                        }
+                    });
+                    line.append(&pick);
+                }
+                row.set_child(Some(&line));
                 row.set_widget_name(id);
                 list.append(&row);
                 if *id == active { list.select_row(Some(&row)); }
+                if focus.as_deref() == Some(id.as_str()) { row.grab_focus(); }
             }
-            while let Some(c) = holder.first_child() { holder.remove(&c); }
-            holder.append(&fields(&d, &holder));
+            if other {
+                while let Some(c) = holder.first_child() { holder.remove(&c); }
+                holder.append(&fields(&d, &holder));
+            }
         }
     };
     refresh(true);
@@ -344,10 +382,10 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     arm(&d, Rc::new(refresh));
 }
 
-/// Watches the file naming the theme in force, the folder of themes and each theme's theme.json (a theme folder made
+/// Watches the file naming the theme in force, the theme grades, the folder of themes and each theme's theme.json (a theme folder made
 /// first and filled after shows when its theme.json comes); watched again when the folder of themes changes.
 fn arm(d: &Data, refresh: Rc<dyn Fn(bool)>) {
-    let mut folders: Vec<(std::path::PathBuf, &[&str])> = vec![(d.root.clone(), &["theme.json"]), (d.root.join("addons/themes"), &[])];
+    let mut folders: Vec<(std::path::PathBuf, &[&str])> = vec![(d.root.clone(), &["theme.json", "theme-grades.json"]), (d.root.join("addons/themes"), &[])];
     folders.extend(theme::list(d).into_iter().filter(|(id, _)| id != theme::DEFAULT).map(|(id, _)| (d.root.join("addons/themes").join(id), &["theme.json"][..])));
     if let Ok(dirs) = std::fs::read_dir(d.root.join("addons/themes")) {
         for e in dirs.flatten().filter(|e| e.path().is_dir()) {

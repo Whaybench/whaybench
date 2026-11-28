@@ -13,6 +13,9 @@ A theme is an add-on: one folder, one theme. Delete the folder and the theme and
 - A folder appears under `Settings → Theme`. Changes to the file show within 2 seconds.
 - Before a theme is chosen, and when the theme in use is deleted, Light is in force; without it, the default the
   program holds. The default is not in the list while any theme folder is there.
+- The menu orders themes by a grade Whaybench gives a theme when it first sees it (Light 3, Dark 4, Flat 5, any other
+  7; 0 for a theme an update of Whaybench brings with it) and the person can change in the theme settings, then by
+  name. A theme does not set its own place.
 - `name` is in English; `names` gives it in other languages (`{ "ko": "..." }`). A language add-on can also translate it with the key `theme-<theme id>`, which comes first.
 
 The quickest way is to copy `flat/theme.json` and change it.

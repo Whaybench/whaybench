@@ -66,6 +66,17 @@ If **Preferences** finds malformed settings, it loads defaults and tries to set 
 Choose **Settings → Theme**. The selection is `active` in `theme.json`. The default ID is `default`. If a selected
 theme is unavailable, Whaybench uses **Default**.
 
+The list is ordered by grade, 0 at the top and 9 at the bottom, and by the name shown within a grade. Whaybench gives a
+theme its grade when it first sees its folder: Light 3, Dark 4, Flat 5, any other 7 (a theme you download or save as
+new too). Change it to 1 to 9 with the number beside the theme in **Settings → Theme settings…**. Grade 0 is
+Whaybench's own: a theme an update of Whaybench brings comes in at 0 (three at most: a fourth puts the oldest at 7; the
+newest first), and goes to 7 after it has been the theme in use for 15 minutes in all, counted to the second while
+Whaybench runs (not while the computer sleeps); you can move it to 1 to 9 before that. A theme at 0 that is never
+chosen stays there until newer ones push it down. Grades are this Whaybench's own, not the theme's; they are kept in
+`theme-grades.json` with a check made with `theme-grades.key`. If the file is edited by hand, or the file or the key is
+missing, the grades start again as on a first start, with no theme at 0. Deleting a theme's folder deletes its grade;
+a theme.json that does not read for a while keeps it.
+
 Open **Settings → Theme settings…** to edit the selected theme. For example, set **Fonts → Terminal font size** to
 `14`. **Clear changes (theme defaults)** restores the theme’s own values. To keep a variation, choose
 **Save as new theme…**, give it a name, and press **Save**.
@@ -141,6 +152,7 @@ sign-ins.
 | Path | What it holds |
 |---|---|
 | `settings.json`, `theme.json`, `language.json`, `panel-zoom.json`, `layout.json` | Preferences and panel layout |
+| `theme-grades.json`, `theme-grades.key`, `cache/theme-grades.lock`, `addons/arriving.json` | Where each theme stands in the theme list, the key that checks it, the lock taken while it is written, and themes an update brought still waiting for their grade |
 | `sessions/`, `names.json`, `focus.json` | Session records, names, and the selected session |
 | `<session-id>.json`, `latest.json`, `forks/`, `memory/` | Conversation maps, their shared node content, and change history |
 | `answers/`, `answer-log/`, `answer-history.json` | Latest answers, prompts and answers by turn, and recent answers |
