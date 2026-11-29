@@ -186,7 +186,7 @@ su - "$user" -c 'PATH="$HOME/.local/bin:$PATH" command -v claude >/dev/null' || 
 su - "$user" -c 'c=$(command -v codex || true); r=${c:+$(readlink -f "$c")}
 if [ -z "$r" ] || [ ! -x "$(dirname "$r")/codex-code-mode-host" ]; then
     if [ -f "$HOME/.local/bin/codex" ] && [ ! -L "$HOME/.local/bin/codex" ]; then mv "$HOME/.local/bin/codex" "$HOME/.local/bin/codex.single-$(date +%s)"; fi
-    f=$(mktemp) && curl -fsSL -o "$f" https://chatgpt.com/codex/install.sh && env -u CODEX_HOME sh "$f"
+    f=$(mktemp) && curl -fsSL -o "$f" https://chatgpt.com/codex/install.sh && env -u CODEX_HOME CODEX_NON_INTERACTIVE=1 sh "$f"
 fi'
 su - "$user" -c 'PATH="$HOME/.local/bin:$PATH" command -v codex >/dev/null' || { say "Codex CLI was not installed"; exit 1; }
 # Not piped from the network: install.sh is checked against the release key first (minisign, installed above), and
