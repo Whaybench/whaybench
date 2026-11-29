@@ -286,7 +286,9 @@ pub fn page(d: &Data, data: &Value, style: &Style, root: Option<&str>, picked: O
     let font = t.font.replace('\'', "");
     let fill = if t.see_through() { "transparent" } else { "var(--bg)" };
     let mark = picked.map(|p| format!("[data-n=\"{}\"]{{background:color-mix(in srgb,var(--accent) 22%,transparent);border-radius:4px}}", e(p))).unwrap_or_default();
-    format!(r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
+    // A language add-on may be named pt_BR; HTML takes pt-BR.
+    let lang = e(&wb_core::i18n::lang().replace('_', "-"));
+    format!(r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><style>
 :root{{--bg:{bg};--panel:{panel};--ink:{ink};--accent:{accent}}}
 body{{margin:0;padding:8px 10px;background:{fill};color:var(--ink);font-family:'{font}',sans-serif;font-size:13px;line-height:1.45}}
 .sub{{opacity:.6;font-size:11.5px;margin:0 0 6px}}

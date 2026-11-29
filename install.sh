@@ -27,7 +27,7 @@ main() {
 
 if [ "${1:-}" = --rollback ]; then
     prev=$(readlink "$VERS/previous" 2>/dev/null) || fail "there is no earlier version to go back to."
-    # Checked before the switch: every file as it was installed; a version from before that was kept, its programs.
+    # Checked before the switch: every file as it was installed, or without that list, its programs.
     if [ -f "$prev/.sha256sums" ]; then
         (cd "$prev" && sha256sum -c --quiet .sha256sums >/dev/null 2>&1) || fail "the earlier version in $prev is incomplete or changed."
         for f in "$prev"/whaybench* "$prev/alacritty"; do [ -x "$f" ] || fail "the earlier version in $prev is incomplete (${f##*/})."; done

@@ -1,11 +1,13 @@
 # Changelog
 
 All notable changes to Whaybench are written here.
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and versions are numbered as [AGENTS.md](AGENTS.md#versions-and-releases) says: a patch unless the maintainer
-names another step.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Fixed
+- The conversation map page is marked in the language Whaybench uses, not always Korean, so its line breaks and
+  fonts follow that language.
 
 ## [0.10.0] - 2026-11-29
 

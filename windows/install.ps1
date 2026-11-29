@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1
 param(
     [string]$Distro = "Whaybench",
-    # The Fedora release the development machine runs, so what is tested there is what runs here.
+    # The Fedora release Whaybench is tested with.
     [string]$Fedora = "FedoraLinux-44",
     [string]$Icon = "https://github.com/Whaybench/whaybench/releases/latest/download/whaybench.ico"
 )
@@ -123,7 +123,7 @@ function Run-Native([string]$exe, [string[]]$arguments) {
 function Work-Disk([string]$what) { Run-Native $wsl @("-d", $Distro, "-u", "root", "--", "/usr/local/sbin/whaybench-work-disk", $what) }
 # Not there on a first install: no error for the log, which would read as a failure.
 $task = Get-ScheduledTask -TaskPath "\Whaybench\" -TaskName "MountWork" -ErrorAction SilentlyContinue
-# A task from before it ran wsl.exe through a headless console (a window flashed at each start) is made again.
+# A task whose action does not go through conhost.exe (then a window flashes at each start) is made again.
 $hidden = $task -and ($task.Actions | Where-Object { $_.Execute -like "*\conhost.exe" })
 if (-not ($task -and $hidden -and (Test-Path $vhd))) {
     # diskpart reads its script in the system code page: the folder's short (8.3) name keeps a profile folder named in

@@ -29,7 +29,7 @@ gpasswd -d "$user" wheel >/dev/null 2>&1 || true
 grep -q "^$user:" /etc/subuid || usermod --add-subuids 524288-589823 "$user"
 grep -q "^$user:" /etc/subgid || usermod --add-subgids 524288-589823 "$user"
 # No sudo without a password: an agent running as this user could take root with it. Root work goes through
-# `wsl -d Whaybench -u root` from Windows. Earlier versions wrote the rule; a new run takes it away.
+# `wsl -d Whaybench -u root` from Windows. Such a rule, if there is one, is taken away.
 rm -f /etc/sudoers.d/whaybench
 cat > /etc/wsl.conf <<EOF
 [boot]

@@ -1,6 +1,6 @@
 ; Whaybench Setup for Windows: puts install.ps1, setup-wsl.sh and the icon in the person's AppData and runs install.ps1,
 ; which brings WSL, the Whaybench distribution and the shortcuts. No administrator rights for itself: WSL asks for them
-; when it has to be installed. Build: iscc /DAppVersion=0.5.0 whaybench.iss (gives Output\WhaybenchSetup.exe).
+; when it has to be installed. Build: iscc /DAppVersion=<version> whaybench.iss (gives Output\WhaybenchSetup.exe).
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
