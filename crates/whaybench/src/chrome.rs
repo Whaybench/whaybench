@@ -35,9 +35,16 @@ pub struct Chrome {
 
 fn load(pattern: &str, weight: f32, why: &str) -> Option<FontVec> {
     // The face's index too: a collection (Noto Sans CJK's .ttc) holds a face per region, and face 0 is not the one asked.
-    let out = Command::new("fc-match").args(["-f", "%{index}:%{file}", pattern]).stderr(Stdio::null()).output().ok()?;
+    let out = Command::new("fc-match").args(["-f", "%{index}\n%{family}\n%{file}", pattern]).stderr(Stdio::null()).output().ok()?;
     let out = String::from_utf8_lossy(&out.stdout).to_string();
-    let (index, path) = out.split_once(':')?;
+    let mut lines = out.splitn(3, '\n');
+    let (index, family, path) = (lines.next()?, lines.next()?, lines.next()?);
+    // A symbol font (Standard Symbols PS, what fontconfig gives for "serif" where no serif font is installed) puts
+    // Greek and signs at the places of Latin letters: `a` draws alpha. Taken only when the pattern names it.
+    if symbol(family) && !symbol(pattern) {
+        record::decide("screen", "font left out", "a symbol font draws other letters for the asked ones", &[("file", path.to_string())]);
+        return None;
+    }
     // fontconfig keeps a variable font's named instance in the upper 16 bits; the weight is set below instead.
     let index = index.parse::<u32>().unwrap_or(0) & 0xffff;
     let path = path.to_string();
@@ -48,6 +55,9 @@ fn load(pattern: &str, weight: f32, why: &str) -> Option<FontVec> {
     record::decide("screen", "font", why, &[("file", path)]);
     Some(font)
 }
+
+/// Whether a family name (or a pattern) is a symbol font's.
+fn symbol(name: &str) -> bool { name.to_lowercase().contains("symbol") }
 
 /// fontconfig's name for the weight nearest a CSS weight.
 fn weight_name(weight: f32) -> &'static str {
@@ -216,6 +226,12 @@ mod tests {
         assert_eq!(families("Bad\u{0}Name"), "BadName");
         // A family fontconfig cannot be asked for still leaves the title a font.
         assert!(find_font("\u{0}", 700.0).is_some());
+        // A symbol font is not taken for words, though fontconfig gives it for "serif" on a system without one.
+        if std::path::Path::new("/usr/share/fonts/urw-base35/StandardSymbolsPS.otf").exists() {
+            assert!(load("Standard Symbols PS", 400.0, "test").is_some(), "named, it is taken");
+            assert!(load("Nothing Like This Font,Standard Symbols PS", 400.0, "test").is_some(), "named in the list");
+        }
+        assert!(symbol("Standard Symbols PS") && !symbol("Noto Serif CJK KR"));
     }
 
     #[test]

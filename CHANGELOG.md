@@ -5,9 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-29
+
 ### Fixed
 - The conversation map page is marked in the language Whaybench uses, not always Korean, so its line breaks and
   fonts follow that language.
+- Where no serif font is installed, a theme's "serif" no longer turns words into Greek letters and signs: a symbol
+  font is taken only when the theme names it.
 
 ## [0.10.0] - 2026-11-29
 
