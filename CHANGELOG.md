@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-11-30
+
 ### Added
 - An Antigravity CLI (`agy`) add-on: conversations with the map, the session list, saved answers and question
   cards in the answer panel, and its context and plan usage (agy's status line and the notifications panel). Each
