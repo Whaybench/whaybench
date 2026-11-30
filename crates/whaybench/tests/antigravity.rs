@@ -36,4 +36,18 @@ fn the_plugin_is_written_and_its_hook_records_the_session() {
     assert!(reply["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().is_some_and(|t| t.contains(sid)), "the prompt's note: {reply}");
     let record: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("sessions").join(format!("{sid}.json"))).unwrap()).unwrap();
     assert_eq!((record["agent"].as_str(), record["lastPrompt"].as_str()), (Some("antigravity"), Some("hello")));
+
+    // Its status line: agy's quota kept as this agent's plan windows, and the line printed for agy to show.
+    let status = json!({"session_id": sid, "context_window": {"used_percentage": 12.0}, "model": {"id": "Gemini 4 Neon (High)"},
+        "quota": {"gemini-5h": {"remaining_fraction": 0.75, "reset_in_seconds": 3600}, "gemini-weekly": {"remaining_fraction": 0.9, "reset_in_seconds": 86400}}});
+    let mut child = Command::new("python3").args(["-I", "-B", "./agy_hook.py", "statusline"]).current_dir(&plugin)
+        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default())).env("WHAYBENCH_DATA_DIR", dir.path())
+        .env("WHAYBENCH_AGENT", "antigravity").env("WHAYBENCH_LANG", "en")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(status.to_string().as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    let line = String::from_utf8_lossy(&out.stdout);
+    assert!(line.contains("12%") && line.contains("25%") && line.contains("10%"), "{line} {}", String::from_utf8_lossy(&out.stderr));
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("cache/usage").join(format!("{sid}.json"))).unwrap()).unwrap();
+    assert_eq!((kept["agent"].as_str(), kept["five_hour"]["used"].as_f64(), kept["seven_day"]["used"].as_f64()), (Some("antigravity"), Some(25.0), Some(10.0)));
 }

@@ -78,12 +78,13 @@ Firefox, which agy's sandbox cannot see: those run outside it, also without aski
 
 When the **Answer** panel is open, a question from agy shows there as a card, and your answer is sent as the next
 prompt. With the panel closed, agy asks in the terminal. agy's status line shows a second line with the context and
-the plan's 5-hour and weekly use, and the notifications panel shows the same, apart from Claude Code's. Briefsafe
+the plan's 5-hour and weekly use, and the notifications panel shows the same, apart from Claude Code's. In a
+Whaybench tab this second line takes the place of a status line you set up in agy yourself. Briefsafe
 projects are not supported for Antigravity yet.
 
 ## Check what each agent records
 
-Both agents use the `context_map` tool to update the [conversation map](conversation-map.md). Their hooks record
+Each agent uses the `context_map` tool to update the [conversation map](conversation-map.md). Their hooks record
 session activity and save answers.
 
 | What happens | Claude Code | Codex |

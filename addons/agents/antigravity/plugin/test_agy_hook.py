@@ -1,4 +1,4 @@
-"""python3 -I scripts/test_agy_hook.py: the conversion both ways, without agy or Whaybench."""
+"""python3 -I -B addons/agents/antigravity/plugin/test_agy_hook.py: the conversion both ways, without agy or Whaybench."""
 import json, os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from agy_hook import to_whaybench, to_agy, to_statusline
@@ -54,5 +54,8 @@ quota = {"gemini-5h": {"remaining_fraction": 0.685, "reset_in_seconds": 100}, "g
          "3p-5h": {"remaining_fraction": 1, "reset_in_seconds": 0}}
 sl = to_statusline({"session_id": "s", "context_window": {"used_percentage": 1.5}, "model": {"id": "Gemini 4 Neon (High)"}, "quota": quota}, 1000)
 assert sl == {"session_id": "s", "context_window": {"used_percentage": 1.5}, "rate_limits": {"five_hour": {"used_percentage": 31.5, "resets_at": 1100}, "seven_day": {"used_percentage": 10.0, "resets_at": 1600}}}, sl
-assert to_statusline({"model": {"id": "Claude Opus"}, "quota": quota}, 1000)["rate_limits"] == {}, "a group not in use has no window"
+claude_quota = {**quota, "3p-5h": {"remaining_fraction": 0.5, "reset_in_seconds": 50}}
+assert to_statusline({"model": {"id": "Claude Opus"}, "quota": claude_quota}, 1000)["rate_limits"] == {"five_hour": {"used_percentage": 50.0, "resets_at": 1050}}
+assert to_statusline({"model": None, "quota": quota}, 1000)["rate_limits"]["five_hour"]["used_percentage"] == 31.5, "no model yet: the group with windows"
+assert to_statusline({"model": {"id": "auto"}, "quota": quota}, 1000)["rate_limits"]["seven_day"]["used_percentage"] == 10.0
 print("ok 3")

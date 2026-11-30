@@ -137,14 +137,22 @@ def to_agy(name, reply, ev=None):
 def to_statusline(d, now):
     """agy's status line input in Claude Code's shape for `whaybench statusline`: its plan quota (the remaining share of
     each window and when it resets, by model group) as the five-hour and seven-day windows' used share."""
-    group = "gemini" if "gemini" in str((d.get("model") or {}).get("id", "")).lower() else "3p"
-    limits = {}
-    for bucket, key in (("5h", "five_hour"), ("weekly", "seven_day")):
-        q = (d.get("quota") or {}).get(f"{group}-{bucket}") or {}
-        left, wait = q.get("remaining_fraction"), q.get("reset_in_seconds")
-        # A group not in use says it resets at 1970: no window.
-        if isinstance(left, (int, float)) and isinstance(wait, (int, float)) and wait > 0:
-            limits[key] = {"used_percentage": round((1 - left) * 100, 1), "resets_at": int(now + wait)}
+    model = d.get("model") or {}
+    name = f"{model.get('id', '')} {model.get('display_name', '')}".lower()
+    first = "gemini" if "gemini" in name else "3p"
+
+    def windows(group):
+        limits = {}
+        for bucket, key in (("5h", "five_hour"), ("weekly", "seven_day")):
+            q = (d.get("quota") or {}).get(f"{group}-{bucket}") or {}
+            left, wait = q.get("remaining_fraction"), q.get("reset_in_seconds")
+            # A group not in use says it resets at 1970: no window.
+            if isinstance(left, (int, float)) and isinstance(wait, (int, float)) and wait > 0:
+                limits[key] = {"used_percentage": round((1 - left) * 100, 1), "resets_at": int(now + wait)}
+        return limits
+
+    # No model yet, or a name that does not tell: the group in use is the one with windows.
+    limits = windows(first) or windows("3p" if first == "gemini" else "gemini")
     return {"session_id": d.get("session_id"), "context_window": d.get("context_window") or {}, "rate_limits": limits}
 
 
@@ -157,7 +165,9 @@ def main():
         # agy's status line command in a Whaybench tab (agent.json): the line Whaybench prints is shown under agy's own.
         line = json.dumps(to_statusline(json.load(sys.stdin), time.time()))
         run = subprocess.run([whaybench(), "statusline"], input=line, capture_output=True, text=True)
-        print(run.stdout.strip())
+        # Nothing known yet: no line, not an empty one under agy's.
+        if run.stdout.strip():
+            print(run.stdout.strip())
         return
     ev = json.load(sys.stdin)
     name = ev.get("hookEventName")
