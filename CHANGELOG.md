@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- A panel moved out onto the desktop no longer goes blank after its window is dragged to another monitor (seen under WSLg).
 - Windows Setup no longer stops at the Codex installer's question whether to start Codex now.
 
 ## [0.10.1] - 2026-11-29
