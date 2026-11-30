@@ -66,6 +66,9 @@ fn main() -> glib::ExitCode {
     let app_id = id.to_string();
     let app = gtk::Application::builder().application_id(id).flags(gio::ApplicationFlags::NON_UNIQUE).build();
     app.connect_activate(move |app| {
+        // With no font DPI set (WSLg has no settings portal), WebKit takes the primary monitor's DPI; a monitor that
+        // reports no size makes it infinite, and a page moved to another monitor is left with no size and nothing shown.
+        if let Some(s) = gtk::Settings::default() && s.gtk_xft_dpi() <= 0 { s.set_gtk_xft_dpi(96 * 1024); }
         let data = common::data();
         if !matches!(kind.as_str(), "menu" | "status") { common::set_panel(&app_id); }
         common::follow_theme(&data);
