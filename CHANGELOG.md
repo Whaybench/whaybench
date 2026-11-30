@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-11-30
+
 ### Changed
 - The input panel, while its tab is in front, stays above the other panels (settings windows and dialogs apart), so
   what is typed always shows.
