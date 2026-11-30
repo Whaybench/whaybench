@@ -645,8 +645,9 @@ fn proc_stat(pid: u32) -> Option<(String, u32, u64)> {
     Some((text[open + 1..close].to_string(), rest.get(1)?.parse().ok()?, rest.get(19)?.parse().ok()?))
 }
 
-/// What stands between an agent and what it runs, or a program and the agent that ran it.
-const SHELLS: [&str; 6] = ["sh", "bash", "dash", "zsh", "env", "timeout"];
+/// What stands between an agent and what it runs, or a program and the agent that ran it. python3: an agent add-on's
+/// hook script that turns the agent's events into the ones `whaybench hook` reads (Antigravity's).
+const SHELLS: [&str; 7] = ["sh", "bash", "dash", "zsh", "env", "timeout", "python3"];
 
 /// The agent this program runs under: the nearest process above it that is not a shell. A hook runs through a
 /// shell, the MCP server straight from the agent, so both arrive at the same process. Its id and start time

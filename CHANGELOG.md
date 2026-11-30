@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An agent add-on's `args`, `resume` and `prompt` can name the Whaybench program and data folder with `{exe}` and
   `{data}`, as its settings templates can: for an agent whose permissions are given on its command line.
 
+### Fixed
+- The folders an agent's sandbox may write in (`ask`, `cache/subagents`) are made at start, not only once a Codex tab
+  has opened.
+- A hook that runs through an add-on's Python script notes the agent itself as the session's process, not the script.
+
 ## [0.10.3] - 2026-11-30
 
 ### Changed

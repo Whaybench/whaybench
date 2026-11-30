@@ -5,3 +5,4 @@ third_party/smithay/
 # AI agents keep local settings and allow-listed commands here; they can hold secrets.
 .claude/
 .codex/
+.agents/
