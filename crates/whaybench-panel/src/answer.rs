@@ -302,14 +302,21 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     card.set_visible(false);
     let area = gtk::Box::new(gtk::Orientation::Vertical, 0);
     area.append(&bar);
-    // A long card scrolls in its place, so the answer below keeps its room.
+    // The card above the answer with a divider to drag between them; a card taller than its room scrolls, however
+    // short the panel is.
     let card_room = gtk::ScrolledWindow::new();
     card_room.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    card_room.set_propagate_natural_height(true);
-    card_room.set_max_content_height(260);
     card_room.set_child(Some(&card));
-    area.append(&card_room);
-    area.append(&web);
+    card_room.set_visible(false);
+    let split = gtk::Paned::new(gtk::Orientation::Vertical);
+    split.set_start_child(Some(&card_room));
+    split.set_end_child(Some(&web));
+    split.set_resize_start_child(false);
+    split.set_shrink_end_child(false);
+    // A divider that shows: the pointer keeps its shape over it in Whaybench's screen.
+    split.set_wide_handle(true);
+    split.set_vexpand(true);
+    area.append(&split);
     win.set_child(Some(&area));
 
     let history: Vec<Value> = wb_core::paths::read_kept(&history_file(&d));
@@ -398,19 +405,18 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
             match next {
                 Some(a) => {
                     fill_card(&card, &d, a);
-                    // The whole card up to 260 px, so its options are never scrolled out of sight; the answer keeps 80 px.
-                    let (_, natural, _, _) = card.measure(gtk::Orientation::Vertical, card_room.width().max(1));
-                    card_room.set_min_content_height(natural.min(260));
+                    // The whole card up to 260 px at first; the divider moves it, the answer keeps its 80 px.
+                    let (_, natural, _, _) = card.measure(gtk::Orientation::Vertical, split.width().max(1));
+                    card_room.set_visible(true);
+                    split.set_position(natural.min(260));
                     status::focus_app(&d, "dev.whaybench.answer");
                 }
                 None => {
                     // Once a card goes (answered here or elsewhere), its room goes too and the answer is loaded
                     // again: what came while it showed is drawn for sure.
-                    if shown.is_some() {
-                        w.shown.borrow_mut().clear();
-                        card_room.set_min_content_height(-1);
-                    }
+                    if shown.is_some() { w.shown.borrow_mut().clear(); }
                     card.set_visible(false);
+                    card_room.set_visible(false);
                 }
             }
             *card_of.borrow_mut() = next.map(id_of);

@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- A question card in the answer panel scrolls when it is taller than its room, and a divider between it and the answer
+  can be dragged; before, a card taller than a short panel was cut off.
+
 ## [0.10.2] - 2026-11-30
 
 ### Fixed
