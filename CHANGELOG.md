@@ -6,10 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- An Antigravity CLI (`agy`) add-on: conversations with the map, the session list, saved answers and question
+  cards in the answer panel, and its context and plan usage (agy's status line and the notifications panel). The
+  installer installs its agy plugin when it finds `agy`; `whaybench addons` writes the bundled add-ons into the data
+  folder.
 - An agent add-on's `args`, `resume` and `prompt` can name the Whaybench program and data folder with `{exe}` and
   `{data}`, as its settings templates can: for an agent whose permissions are given on its command line.
 
 ### Fixed
+- An add-on a new version brings to a Whaybench used before comes with all its files; before, only its first file
+  came.
 - The folders an agent's sandbox may write in (`ask`, `cache/subagents`) are made at start, not only once a Codex tab
   has opened.
 - A hook that runs through an add-on's Python script notes the agent itself as the session's process, not the script.

@@ -7,9 +7,12 @@ use serde_json::{Value, json};
 fn dir(data: &Path) -> std::path::PathBuf { data.join("cache").join("usage") }
 
 /// Keeps what matters of one status line input and returns the line to print. Fields Claude Code leaves out stay out.
-pub fn record(data: &Path, input: &Value) -> String {
+/// `agent`: the add-on agent whose status line this is (Antigravity's, in Claude Code's shape), none for Claude Code:
+/// plan windows are an account's, and each agent's is another.
+pub fn record(data: &Path, input: &Value, agent: Option<&str>) -> String {
     let window = |k: &str| input["rate_limits"].get(k).filter(|w| w["used_percentage"].is_number()).map(|w| json!({"used": w["used_percentage"], "resets_at": w["resets_at"]}));
-    let kept = json!({"context": input["context_window"]["used_percentage"], "five_hour": window("five_hour"), "seven_day": window("seven_day"), "at": crate::map::now_ms()});
+    let mut kept = json!({"context": input["context_window"]["used_percentage"], "five_hour": window("five_hour"), "seven_day": window("seven_day"), "at": crate::map::now_ms()});
+    if let Some(a) = agent { kept["agent"] = json!(a); }
     if let Some(sid) = input["session_id"].as_str() { keep(data, sid, &kept); }
     line(&kept)
 }
@@ -107,25 +110,38 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (a, b) = ("aaaaaaaa-0000-0000-0000-000000000001", "bbbbbbbb-0000-0000-0000-000000000002");
         let soon = (crate::clock::now_ms() / 1000) + 3600;
-        let first = record(dir.path(), &json!({"session_id": a, "context_window": {"used_percentage": 41.6}}));
+        let first = record(dir.path(), &json!({"session_id": a, "context_window": {"used_percentage": 41.6}}), None);
         assert_eq!(first, "Context 42%", "no plan windows before the first answer");
         std::thread::sleep(std::time::Duration::from_millis(3));
         let second = record(dir.path(), &json!({"session_id": b, "context_window": {"used_percentage": 8},
-            "rate_limits": {"five_hour": {"used_percentage": 23.5, "resets_at": soon}, "seven_day": {"used_percentage": 50, "resets_at": 1738425600}}}));
+            "rate_limits": {"five_hour": {"used_percentage": 23.5, "resets_at": soon}, "seven_day": {"used_percentage": 50, "resets_at": 1738425600}}}), None);
         assert!(second.starts_with("Context 8% · 5h 24% resets "), "{second}");
         let u = latest(dir.path(), Some(a)).unwrap();
         assert_eq!((u["context"].as_f64(), u["five_hour"]["used"].as_f64()), (Some(41.6), Some(23.5)));
         assert!(u["seven_day"].is_null(), "a window whose reset has passed is not shown");
-        assert_eq!(record(dir.path(), &json!({"session_id": "../x"})), "", "a bad id is not a path");
+        assert_eq!(record(dir.path(), &json!({"session_id": "../x"}), None), "", "a bad id is not a path");
         assert!(!dir.path().join("cache/usage/../x.json").exists());
         assert!(latest(dir.path(), Some("cccccccc-0000-0000-0000-000000000003")).unwrap()["context"].is_null(), "a new session does not show another's context");
+    }
+
+    #[test]
+    fn an_add_on_agents_status_line_keeps_its_plan_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let soon = (crate::clock::now_ms() / 1000) + 3600;
+        record(dir.path(), &json!({"session_id": "claude-1", "rate_limits": {"five_hour": {"used_percentage": 70, "resets_at": soon}}}), None);
+        record(dir.path(), &json!({"session_id": "agy-1", "context_window": {"used_percentage": 2}, "rate_limits": {"five_hour": {"used_percentage": 31, "resets_at": soon}}}), Some("antigravity"));
+        fs::create_dir_all(dir.path().join("sessions")).unwrap();
+        fs::write(dir.path().join("sessions/claude-1.json"), "{}").unwrap();
+        fs::write(dir.path().join("sessions/agy-1.json"), r#"{"agent":"antigravity"}"#).unwrap();
+        assert_eq!(latest(dir.path(), Some("agy-1")).unwrap()["five_hour"]["used"].as_f64(), Some(31.0));
+        assert_eq!(latest(dir.path(), Some("claude-1")).unwrap()["five_hour"]["used"].as_f64(), Some(70.0), "Claude Code's own, not Antigravity's newer one");
     }
 
     #[test]
     fn codex_numbers_come_from_its_session_file_and_stay_apart_from_claude_codes() {
         let dir = tempfile::tempdir().unwrap();
         let soon = (crate::clock::now_ms() / 1000) + 3600;
-        record(dir.path(), &json!({"session_id": "claude-1", "context_window": {"used_percentage": 10}, "rate_limits": {"five_hour": {"used_percentage": 70, "resets_at": soon}}}));
+        record(dir.path(), &json!({"session_id": "claude-1", "context_window": {"used_percentage": 10}, "rate_limits": {"five_hour": {"used_percentage": 70, "resets_at": soon}}}), None);
         let file = dir.path().join("rollout.jsonl");
         let count = json!({"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 47500}, "model_context_window": 475000},
             "rate_limits": {"primary": {"used_percent": 2.0, "window_minutes": 300, "resets_at": soon}, "secondary": {"used_percent": 15.0, "window_minutes": 10080, "resets_at": soon}}}});

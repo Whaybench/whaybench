@@ -1,6 +1,6 @@
 # Agents and add-ons
 
-Choose Claude Code or Codex for each conversation, and connect it to the conversation map. Use add-ons to change how
+Choose Claude Code, Codex or Antigravity CLI for each conversation, and connect it to the conversation map. Use add-ons to change how
 Whaybench looks and works.
 
 ## Choose an agent
@@ -60,6 +60,26 @@ project](briefsafe.md) has its own sign-in.
 
 Use `/fork` in Codex to branch the conversation. With the hooks trusted, the fork starts from the map of the one it came
 from.
+
+## Connect Antigravity CLI
+
+Whaybench includes an Antigravity add-on, **Sessions → New conversation → Antigravity**. It needs `agy` and `python3`.
+Its hooks and map tool are an agy plugin that the Linux installer installs, and updates with each Whaybench version,
+when it finds `agy`. If you installed `agy` later, run:
+
+```sh
+agy plugin install "$(whaybench addons)/agents/antigravity/plugin"
+```
+
+The plugin does nothing in agy sessions outside Whaybench. In a Whaybench tab, agy may run Whaybench's own commands
+without asking, inside its sandbox, and write to the same Whaybench folders as Codex. Reading the panel browser's page
+(`whaybench-view read --firefox`, `where`) and moving the browser out or back (`detach`, `attach`) need the running
+Firefox, which agy's sandbox cannot see: those run outside it, also without asking.
+
+When the **Answer** panel is open, a question from agy shows there as a card, and your answer is sent as the next
+prompt. With the panel closed, agy asks in the terminal. agy's status line shows a second line with the context and
+the plan's 5-hour and weekly use, and the notifications panel shows the same, apart from Claude Code's. Briefsafe
+projects are not supported for Antigravity yet.
 
 ## Check what each agent records
 

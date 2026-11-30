@@ -80,7 +80,7 @@ pub fn memory(data: &Data, words: &[String]) -> Result<(), String> {
 /// so a bad input only leaves the line empty.
 pub fn statusline(data: &Data) -> Result<(), String> {
     let input: serde_json::Value = serde_json::from_reader(io::stdin().lock()).unwrap_or_default();
-    println!("{}", wb_core::usage::record(&data.root, &input));
+    println!("{}", wb_core::usage::record(&data.root, &input, wb_core::agents::active().as_deref()));
     Ok(())
 }
 

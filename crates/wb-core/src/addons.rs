@@ -8,7 +8,7 @@ use crate::{log as record, paths::Data};
 
 /// The add-ons the program brings: where, file, content. A new theme goes after the last theme: themes an update brings
 /// together come in at grade 0 in this order, the later the newer.
-const BUNDLED: [(&str, &str, &str); 18] = [
+const BUNDLED: [(&str, &str, &str); 25] = [
     ("languages/ko", "messages.ftl", include_str!("../../../addons/languages/ko/messages.ftl")),
     ("languages/ko", "language.json", include_str!("../../../addons/languages/ko/language.json")),
     ("map-styles/ibis", "style.json", include_str!("../../../addons/map-styles/ibis/style.json")),
@@ -27,6 +27,13 @@ const BUNDLED: [(&str, &str, &str); 18] = [
     ("agents/codex", "hooks.json", include_str!("../../../addons/agents/codex/hooks.json")),
     ("agents/codex", "context.md", include_str!("../../../addons/agents/codex/context.md")),
     ("agents/codex", "prompt.md", include_str!("../../../addons/agents/codex/prompt.md")),
+    ("agents/antigravity", "agent.json", include_str!("../../../addons/agents/antigravity/agent.json")),
+    ("agents/antigravity", "context.md", include_str!("../../../addons/agents/antigravity/context.md")),
+    ("agents/antigravity", "prompt.md", include_str!("../../../addons/agents/antigravity/prompt.md")),
+    ("agents/antigravity/plugin", "plugin.json", include_str!("../../../addons/agents/antigravity/plugin/plugin.json")),
+    ("agents/antigravity/plugin", "hooks.json", include_str!("../../../addons/agents/antigravity/plugin/hooks.json")),
+    ("agents/antigravity/plugin", "mcp_config.json", include_str!("../../../addons/agents/antigravity/plugin/mcp_config.json")),
+    ("agents/antigravity/plugin", "agy_hook.py", include_str!("../../../addons/agents/antigravity/plugin/agy_hook.py")),
 ];
 /// What the people who make add-ons read; written every time, it is not an add-on.
 const GUIDES: [(&str, &str); 5] = [
@@ -73,9 +80,10 @@ pub fn install_bundled(data: &Data) -> Vec<String> {
         if before.iter().any(|d| d == place) && !dir.exists() { continue; }
         if fs::read_to_string(dir.join(file)).ok().as_deref() == Some(text) { if !done.iter().any(|d| d == place) { done.push(place.to_string()); } continue; }
         // A folder of that name already there on a Whaybench used before, not one this program put in, is the person's
-        // own (a theme saved or downloaded under the name a later version gives a bundled one): left as it is.
+        // own (a theme saved or downloaded under the name a later version gives a bundled one): left as it is. One put in
+        // just now by its first file takes the rest of its files.
         let was_there = dir.exists();
-        if was_there && used_before && !before.iter().any(|d| d == place) { continue; }
+        if was_there && used_before && !done.iter().any(|d| d == place) { continue; }
         if fs::create_dir_all(&dir).is_ok() && fs::write(dir.join(file), text).is_ok() && !done.iter().any(|d| d == place) {
             done.push(place.to_string());
             if let Some(id) = place.strip_prefix("themes/") && used_before && !was_there && !before.iter().any(|d| d == place) && !fresh.iter().any(|f| f == id) { fresh.push(id.to_string()); }
@@ -129,6 +137,12 @@ mod tests {
         install_bundled(&d);
         assert!(!dir.join("addons/agents/codex/mcp.toml").exists());
         assert!(dir.join("addons/agents/codex/agent.json").exists() && dir.join("addons/themes/dark/settings.json").exists());
+        // An add-on a newer version brings to a Whaybench used before comes with all its files, not only the first.
+        fs::remove_dir_all(dir.join("addons/agents/codex")).unwrap();
+        let kept: Vec<String> = serde_json::from_str::<Vec<String>>(&fs::read_to_string(dir.join("addons/installed.json")).unwrap()).unwrap().into_iter().filter(|p| p != "agents/codex").collect();
+        fs::write(dir.join("addons/installed.json"), serde_json::to_string(&kept).unwrap()).unwrap();
+        install_bundled(&d);
+        assert!(["agent.json", "config.toml", "hooks.json", "context.md", "prompt.md"].iter().all(|f| dir.join("addons/agents/codex").join(f).exists()));
         let _ = fs::remove_dir_all(&dir);
     }
 }

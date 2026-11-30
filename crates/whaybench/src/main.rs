@@ -31,6 +31,7 @@ whaybench record [--data-dir DIR] SESSION|- touch|state|alive|off|answer|moved|c
 whaybench hook [--data-dir DIR] claude|ID < EVENT.json    run by the agent's hooks
 whaybench mcp [--data-dir DIR]    the conversation map tool over MCP (stdio), for an agent in a Whaybench tab
 whaybench statusline [--data-dir DIR] < STATUS.json    a Claude Code status line: context and plan usage, kept for the notifications panel
+whaybench addons [--data-dir DIR]    writes the add-ons Whaybench brings into the data folder now and prints that add-on folder
 whaybench token set | check | clear    the long-lived Claude Code token (`claude setup-token`, read from standard input) that Briefsafe projects' agents sign in with, kept in the keyring
 whaybench ctl [--data-dir DIR] session new [--agent ID] [--project ID] [MAP-FROM] | show ID | type ID TEXT | wait ID [SECONDS] | end ID | list (in a project: its conversations)
 whaybench ctl [--data-dir DIR] quit
@@ -49,7 +50,7 @@ struct Args {
 fn parse_args(mut args: Vec<String>) -> Result<Args, String> {
     let mut out = Args { data_dir: None, apps: Vec::new(), no_session: false, ctl: None };
     // ctl, map, record and hook take the words after them as their own; map, record and hook stay as the first of them.
-    if args.first().is_some_and(|a| matches!(a.as_str(), "ctl" | "map" | "record" | "hook" | "memory" | "statusline" | "mcp" | "token" | "tidy" | "agent-home")) {
+    if args.first().is_some_and(|a| matches!(a.as_str(), "ctl" | "map" | "record" | "hook" | "memory" | "statusline" | "mcp" | "token" | "tidy" | "agent-home" | "addons")) {
         if args[0] == "ctl" { args.remove(0); }
         out.ctl = Some(Vec::new());
     }
@@ -122,6 +123,9 @@ fn main() {
                 if let Some((var, folder)) = wb_core::agents::load(&data.root, id).and_then(|a| a.prepare(&data.root, &exe)).map_err(|e| e.to_string())? { println!("{var}={}", folder.display()); }
                 Ok(())
             })(),
+            // The bundled add-ons written now, not at the next start: install.sh installs an agent's plugin from them.
+            // Prints the add-on folder.
+            Some("addons") => { wb_core::addons::install_bundled(&data); println!("{}", data.root.join("addons").display()); Ok(()) }
             Some("tidy") => { wb_core::sessions::save_lost_maps(&data); wb_core::sessions::prune(&data); Ok(()) }
             _ => ctl::send(&data, &rest),
         };

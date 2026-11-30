@@ -582,7 +582,7 @@ mod tests {
         for id in ["claude", "../x", "", "a/b"] { assert!(load(dir.path(), id).is_err()); }
         assert_eq!(list(dir.path()), [("claude".to_string(), "Claude Code".to_string())]);
         with_addons(dir.path());
-        assert_eq!(list(dir.path()).iter().map(|(i, _)| i.as_str()).collect::<Vec<_>>(), ["claude", "codex"]);
+        assert_eq!(list(dir.path()).iter().map(|(i, _)| i.as_str()).collect::<Vec<_>>(), ["claude", "antigravity", "codex"]);
         fs::create_dir_all(dir.path().join("sessions")).unwrap();
         fs::write(dir.path().join("sessions/01a1d60c-6.json"), r#"{"agent":"codex"}"#).unwrap();
         assert_eq!((session_label(dir.path(), "01a1d60c-6"), session_label(dir.path(), "a3cf3125-f")), ("Codex 01a1d60c".into(), "Claude Code a3cf3125".into()));

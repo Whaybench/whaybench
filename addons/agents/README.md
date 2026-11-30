@@ -48,3 +48,8 @@ The settings folder is readable only by the person (700, files 600).
 ## Example
 
 `codex/` is the Codex CLI.
+
+`antigravity/` is the Antigravity CLI (`agy`). agy's hooks have their own shape (`conversationId`, `injectSteps`), so
+the add-on brings an agy plugin, `plugin/`: its hooks run `agy_hook.py`, which turns each event into the shape
+`whaybench hook` reads and the answer back, and it gives agy the map tool. agy takes its permissions on the command
+line (`--settings`), so `args` names the Whaybench program and data folders with `{exe}` and `{data}`.

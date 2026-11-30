@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "map": {
+      "command": "whaybench",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

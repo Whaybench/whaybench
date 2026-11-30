@@ -1,0 +1,7 @@
+{
+  "name": "whaybench",
+  "displayName": "Whaybench",
+  "description": "Connects Antigravity CLI to Whaybench: conversation map tool and session hooks. Does nothing outside a Whaybench Antigravity tab.",
+  "version": "0.1.0",
+  "license": "Apache-2.0"
+}
