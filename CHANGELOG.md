@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- The input panel stays above the other panels (settings windows apart), so what is typed always shows.
+
 ### Fixed
 - A question card in the answer panel scrolls when it is taller than its room, and a divider between it and the answer
   can be dragged; before, a card taller than a short panel was cut off.

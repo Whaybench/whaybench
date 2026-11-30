@@ -186,6 +186,9 @@ pub struct Surface {
     chosen: Vec<u64>,
 }
 
+/// Whether the panel holds the input (as one of its tabs).
+fn holds_input(p: &Panel) -> bool { p.tabs.iter().any(|t| t.key.split('#').next() == Some("dev.whaybench.input")) }
+
 /// Which edges hold together: panel indexes for shared borders, and which panels are on which wall.
 struct Holds { vertical: Vec<(usize, usize)>, horizontal: Vec<(usize, usize)>, walls: Vec<(usize, Side)> }
 
@@ -214,12 +217,12 @@ impl Surface {
     }
 
     /// Panels that hold on to nothing (no shared border, no wall) stay above the ones that do, so a panel taken out of the
-    /// layout can always be picked up again, also after a restart. Settings windows and their dialogs stay above all.
-    /// Within each group the order stays as it is.
+    /// layout can always be picked up again, also after a restart. The panel with the input is above those, so what is
+    /// typed always shows; settings windows and their dialogs stay above all. Within each group the order stays as it is.
     pub fn keep_order(&mut self) {
         let held = self.lies_flat();
         let mut tagged: Vec<(u8, Panel)> = std::mem::take(&mut self.panels).into_iter().enumerate()
-            .map(|(i, p)| (if p.modal { 2 } else if held(i) { 0 } else { 1 }, p)).collect();
+            .map(|(i, p)| (if p.modal { 3 } else if holds_input(&p) { 2 } else if held(i) { 0 } else { 1 }, p)).collect();
         tagged.sort_by_key(|t| t.0);
         self.panels = tagged.into_iter().map(|t| t.1).collect();
     }
@@ -239,7 +242,8 @@ impl Surface {
         let mut flat: Vec<bool> = Vec::with_capacity(self.panels.len());
         for (i, p) in self.panels.iter().enumerate() {
             let on_flat = self.panels[..i].iter().zip(&flat).any(|(q, f)| *f && !q.modal && over(&p.rect, &q.rect));
-            flat.push(held(i) && !on_flat);
+            // The input's panel is drawn over the joint lines and the panels that float, as it lies above them.
+            flat.push(held(i) && !on_flat && !holds_input(p));
         }
         move |i| flat.get(i).copied().unwrap_or(false)
     }
@@ -774,6 +778,16 @@ mod tests {
         s.raise(right);
         assert_eq!(s.panels.last().map(|p| p.pid), Some(floating), "a panel opening at start is raised; the floating one stays above");
         assert_eq!(s.free(), vec![floating]);
+    }
+    #[test]
+    fn the_input_panel_stays_above_a_free_panel_over_it() {
+        // The input panel lies in the layout on the left wall; a free panel is dropped over it and raised.
+        let mut s = surface(&[Rect::new(0.0, 600.0, 700.0, 300.0), Rect::new(708.0, 0.0, 792.0, 900.0), Rect::new(300.0, 500.0, 400.0, 300.0)]);
+        s.panels[0].tabs[0].key = "dev.whaybench.input#1".into();
+        let (input, free) = (s.panels[0].pid, s.panels[2].pid);
+        s.raise(free);
+        assert_eq!(s.panels.last().map(|p| p.pid), Some(input), "the input stays on top");
+        assert!(s.free().contains(&input), "and is drawn over the joint lines with the free panels");
     }
     #[test]
     fn a_panel_over_others_floats_even_when_an_edge_touches() {
