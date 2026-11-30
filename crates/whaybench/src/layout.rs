@@ -674,6 +674,19 @@ pub struct SavedLayout {
 pub struct SavedPanel { pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub active: String, pub tabs: Vec<String> }
 
 impl SavedLayout {
+    /// With no panel of the app `base` open now, its place from `before` stays: a conversation's panel closed when the
+    /// conversation ended, the next conversation (after a restart too) opens where it was, not in its first place.
+    pub fn keep_place_of(&mut self, before: &SavedLayout, base: &str) {
+        let prefix = format!("{base}#");
+        let of = |p: &SavedPanel| p.tabs.iter().any(|t| t.starts_with(&prefix));
+        if self.panels.iter().any(of) { return; }
+        if let Some(mut p) = before.panels.iter().find(|p| of(p)).cloned() {
+            p.tabs.retain(|t| t.starts_with(&prefix));
+            p.active = p.tabs[0].clone();
+            self.panels.push(p);
+        }
+    }
+
     /// A file that cannot be read is an empty layout, never a failure. Unknown fields are ignored.
     pub fn parse(text: &str) -> Option<Self> {
         let mut l: Self = serde_json::from_str(text).ok()?;
@@ -778,6 +791,19 @@ mod tests {
         s.raise(right);
         assert_eq!(s.panels.last().map(|p| p.pid), Some(floating), "a panel opening at start is raised; the floating one stays above");
         assert_eq!(s.free(), vec![floating]);
+    }
+    #[test]
+    fn a_closed_conversation_panel_keeps_its_place() {
+        let panel = |tabs: &[&str], x: f64| SavedPanel { x, y: 0.0, w: 0.3, h: 0.5, active: tabs[0].into(), tabs: tabs.iter().map(|t| t.to_string()).collect() };
+        let before = SavedLayout { panels: vec![panel(&["a#1"], 0.0), panel(&["whaybench-term#1", "b#1"], 0.4)], ..SavedLayout::default() };
+        let mut now = SavedLayout { panels: vec![panel(&["a#1"], 0.0), panel(&["b#1"], 0.7)], ..SavedLayout::default() };
+        now.keep_place_of(&before, "whaybench-term");
+        assert_eq!(now.panels.len(), 3);
+        assert_eq!((now.panels[2].x, now.panels[2].tabs.clone()), (0.4, vec!["whaybench-term#1".to_string()]), "its place, without the others");
+        // Open now: the place it has now is kept, nothing added.
+        let mut open = SavedLayout { panels: vec![panel(&["whaybench-term#1"], 0.9)], ..SavedLayout::default() };
+        open.keep_place_of(&before, "whaybench-term");
+        assert_eq!((open.panels.len(), open.panels[0].x), (1, 0.9));
     }
     #[test]
     fn the_input_panel_stays_above_a_free_panel_over_it() {

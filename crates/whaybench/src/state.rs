@@ -873,7 +873,9 @@ impl App {
         if asked.is_some() && project.is_none() && opens.is_none_or(|o| o == crate::browsers::Opens::WithKeys)
             && let Some(p) = self.surface.get_mut(pid) && let Some(i) = p.tabs.iter().position(|t| t.id == id) { p.active = i; }
         self.starting.retain(|k, _| key != *k && !key.starts_with(&format!("{k}#")));
-        record::decide("screen", "panel opened", if fitted { "a dialog or settings window, at its content's size" } else { "a new app" }, &[("panel", pid.to_string()), ("app", key)]);
+        // Where it went and from what (its saved place or a first place): a panel found somewhere odd after a start shows why.
+        let placed = self.surface.get(pid).map(|p| (if p.saved_at.is_some() { "saved" } else { "first" }, format!("{:.0},{:.0} {:.0}x{:.0} of {:.0}x{:.0}", p.rect.x, p.rect.y, p.rect.w, p.rect.h, self.surface.w, self.surface.h))).unwrap_or_default();
+        record::decide("screen", "panel opened", if fitted { "a dialog or settings window, at its content's size" } else { "a new app" }, &[("panel", pid.to_string()), ("app", key), ("place", placed.0.to_string()), ("at", placed.1)]);
         match opens {
             None => self.focus_panel(pid),
             // The person is there, or asked for it.
@@ -1131,7 +1133,9 @@ impl App {
 
     pub fn save_layout(&mut self) {
         self.save_due = false;
-        let saved = self.surface.to_saved(self.window_size);
+        let mut saved = self.surface.to_saved(self.window_size);
+        let before = wb_core::paths::read_text(&self.data.layout()).ok().and_then(|t| SavedLayout::parse(&t)).unwrap_or_default();
+        saved.keep_place_of(&before, crate::start::TERM_APP);
         let done = serde_json::to_vec(&saved).map_err(|e| e.to_string()).and_then(|b| crate::ctl::write_atomic(&self.data.layout(), &b).map_err(|e| e.to_string()));
         match done {
             Ok(()) => record::detail("screen", "layout saved", &[("panels", saved.panels.len().to_string())]),
