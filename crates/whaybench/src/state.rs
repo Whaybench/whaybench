@@ -1134,8 +1134,12 @@ impl App {
     pub fn save_layout(&mut self) {
         self.save_due = false;
         let mut saved = self.surface.to_saved(self.window_size);
-        let before = wb_core::paths::read_text(&self.data.layout()).ok().and_then(|t| SavedLayout::parse(&t)).unwrap_or_default();
-        saved.keep_place_of(&before, crate::start::TERM_APP);
+        // A conversation's place stays while none is open; not after the layout is reset, which empties what is kept here.
+        if !self.saved.panels.is_empty() {
+            let before = wb_core::paths::read_text(&self.data.layout()).ok().and_then(|t| SavedLayout::parse(&t)).unwrap_or_default();
+            saved.keep_place_of(&before, crate::start::TERM_APP);
+        }
+        self.saved.take_place_of(&saved, crate::start::TERM_APP);
         let done = serde_json::to_vec(&saved).map_err(|e| e.to_string()).and_then(|b| crate::ctl::write_atomic(&self.data.layout(), &b).map_err(|e| e.to_string()));
         match done {
             Ok(()) => record::detail("screen", "layout saved", &[("panels", saved.panels.len().to_string())]),

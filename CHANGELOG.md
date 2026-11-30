@@ -6,7 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
-- The input panel stays above the other panels (settings windows apart), so what is typed always shows.
+- The input panel, while its tab is in front, stays above the other panels (settings windows and dialogs apart), so
+  what is typed always shows.
 
 ### Fixed
 - A conversation panel that was closed opens again where it was, after a restart too, not in the top right corner.

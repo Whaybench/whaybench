@@ -186,8 +186,8 @@ pub struct Surface {
     chosen: Vec<u64>,
 }
 
-/// Whether the panel holds the input (as one of its tabs).
-fn holds_input(p: &Panel) -> bool { p.tabs.iter().any(|t| t.key.split('#').next() == Some("dev.whaybench.input")) }
+/// Whether the panel shows the input (its tab in front): a panel with the input behind another tab does not cover others.
+fn holds_input(p: &Panel) -> bool { p.tab().key.split('#').next() == Some("dev.whaybench.input") }
 
 /// Which edges hold together: panel indexes for shared borders, and which panels are on which wall.
 struct Holds { vertical: Vec<(usize, usize)>, horizontal: Vec<(usize, usize)>, walls: Vec<(usize, Side)> }
@@ -217,12 +217,12 @@ impl Surface {
     }
 
     /// Panels that hold on to nothing (no shared border, no wall) stay above the ones that do, so a panel taken out of the
-    /// layout can always be picked up again, also after a restart. The panel with the input is above those, so what is
-    /// typed always shows; settings windows and their dialogs stay above all. Within each group the order stays as it is.
+    /// layout can always be picked up again, also after a restart. The panel showing the input is above those, so what
+    /// is typed always shows; settings windows and dialogs stay above all. Within each group the order stays as it is.
     pub fn keep_order(&mut self) {
         let held = self.lies_flat();
         let mut tagged: Vec<(u8, Panel)> = std::mem::take(&mut self.panels).into_iter().enumerate()
-            .map(|(i, p)| (if p.modal { 3 } else if holds_input(&p) { 2 } else if held(i) { 0 } else { 1 }, p)).collect();
+            .map(|(i, p)| (if p.modal || p.transient { 3 } else if holds_input(&p) { 2 } else if held(i) { 0 } else { 1 }, p)).collect();
         tagged.sort_by_key(|t| t.0);
         self.panels = tagged.into_iter().map(|t| t.1).collect();
     }
@@ -675,16 +675,34 @@ pub struct SavedPanel { pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub acti
 
 impl SavedLayout {
     /// With no panel of the app `base` open now, its place from `before` stays: a conversation's panel closed when the
-    /// conversation ended, the next conversation (after a restart too) opens where it was, not in its first place.
+    /// conversation ended, the next conversation (after a restart too) opens where it was, not in its first place. The
+    /// place goes under `base#1`, the name the next one opens with (the lowest number free).
     pub fn keep_place_of(&mut self, before: &SavedLayout, base: &str) {
         let prefix = format!("{base}#");
         let of = |p: &SavedPanel| p.tabs.iter().any(|t| t.starts_with(&prefix));
-        if self.panels.iter().any(of) { return; }
-        if let Some(mut p) = before.panels.iter().find(|p| of(p)).cloned() {
+        if !self.panels.iter().any(of) {
+            let Some(mut p) = before.panels.iter().find(|p| of(p)).cloned() else { return };
             p.tabs.retain(|t| t.starts_with(&prefix));
             p.active = p.tabs[0].clone();
             self.panels.push(p);
         }
+        let first = format!("{base}#1");
+        if self.panels.iter().any(|p| p.tabs.contains(&first)) { return; }
+        if let Some(p) = self.panels.iter_mut().find(|p| of(p)) && let Some(i) = p.tabs.iter().position(|t| t.starts_with(&prefix)) {
+            if p.active == p.tabs[i] { p.active = first.clone(); }
+            p.tabs[i] = first;
+        }
+    }
+
+    /// The place of the app `base` in `now` replaces the one kept here, so one opened later in this run goes there too.
+    /// Panels are not removed (open panels point into this list by position): the old entry only loses the app's tabs.
+    pub fn take_place_of(&mut self, now: &SavedLayout, base: &str) {
+        let (prefix, first) = (format!("{base}#"), format!("{base}#1"));
+        let Some(p) = now.panels.iter().find(|p| p.tabs.iter().any(|t| t.starts_with(&prefix))) else { return };
+        // Kept already by an earlier save: only its place changes, so the list does not grow with each save.
+        if let Some(o) = self.panels.iter_mut().find(|o| o.tabs == [first.clone()]) { (o.x, o.y, o.w, o.h) = (p.x, p.y, p.w, p.h); return; }
+        for o in &mut self.panels { o.tabs.retain(|t| !t.starts_with(&prefix)); }
+        self.panels.push(SavedPanel { x: p.x, y: p.y, w: p.w, h: p.h, active: first.clone(), tabs: vec![first] });
     }
 
     /// A file that cannot be read is an empty layout, never a failure. Unknown fields are ignored.
@@ -795,15 +813,42 @@ mod tests {
     #[test]
     fn a_closed_conversation_panel_keeps_its_place() {
         let panel = |tabs: &[&str], x: f64| SavedPanel { x, y: 0.0, w: 0.3, h: 0.5, active: tabs[0].into(), tabs: tabs.iter().map(|t| t.to_string()).collect() };
-        let before = SavedLayout { panels: vec![panel(&["a#1"], 0.0), panel(&["whaybench-term#1", "b#1"], 0.4)], ..SavedLayout::default() };
+        let before = SavedLayout { panels: vec![panel(&["a#1"], 0.0), panel(&["whaybench-term#2", "b#1"], 0.4)], ..SavedLayout::default() };
         let mut now = SavedLayout { panels: vec![panel(&["a#1"], 0.0), panel(&["b#1"], 0.7)], ..SavedLayout::default() };
         now.keep_place_of(&before, "whaybench-term");
         assert_eq!(now.panels.len(), 3);
-        assert_eq!((now.panels[2].x, now.panels[2].tabs.clone()), (0.4, vec!["whaybench-term#1".to_string()]), "its place, without the others");
-        // Open now: the place it has now is kept, nothing added.
-        let mut open = SavedLayout { panels: vec![panel(&["whaybench-term#1"], 0.9)], ..SavedLayout::default() };
+        assert_eq!((now.panels[2].x, now.panels[2].tabs.clone()), (0.4, vec!["whaybench-term#1".to_string()]), "its place, without the others, under #1");
+        // Open now: the place it has now is kept, under #1 too.
+        let mut open = SavedLayout { panels: vec![panel(&["whaybench-term#2"], 0.9)], ..SavedLayout::default() };
         open.keep_place_of(&before, "whaybench-term");
-        assert_eq!((open.panels.len(), open.panels[0].x), (1, 0.9));
+        assert_eq!((open.panels.len(), open.panels[0].x, open.panels[0].active.as_str()), (1, 0.9, "whaybench-term#1"));
+        // Kept for later in the run: the old entry loses the tab, the new place comes last.
+        let mut start = SavedLayout { panels: vec![panel(&["whaybench-term#1", "c#1"], 0.1), panel(&["a#1"], 0.0)], ..SavedLayout::default() };
+        start.take_place_of(&open, "whaybench-term");
+        assert_eq!(start.panels.len(), 3, "no entry removed");
+        assert_eq!(start.panels[0].tabs, vec!["c#1".to_string()]);
+        assert_eq!((start.panels[2].x, start.panels[2].tabs.clone()), (0.9, vec!["whaybench-term#1".to_string()]));
+        // Saved again from somewhere else: the same entry moves, none is added.
+        let moved = SavedLayout { panels: vec![panel(&["whaybench-term#1"], 0.5)], ..SavedLayout::default() };
+        start.take_place_of(&moved, "whaybench-term");
+        assert_eq!((start.panels.len(), start.panels[2].x), (3, 0.5));
+    }
+    #[test]
+    fn a_dialog_stays_above_the_input_and_an_input_behind_another_tab_does_not() {
+        let mut s = surface(&[Rect::new(0.0, 600.0, 700.0, 300.0), Rect::new(300.0, 500.0, 400.0, 300.0)]);
+        s.panels[0].tabs[0].key = "dev.whaybench.input#1".into();
+        s.panels[1].transient = true;
+        let (input, dialog) = (s.panels[0].pid, s.panels[1].pid);
+        s.raise(input);
+        assert_eq!(s.panels.last().map(|p| p.pid), Some(dialog), "a dialog is above the input");
+        // The input behind another tab of its panel: it no longer stays on top.
+        let mut s = surface(&[Rect::new(0.0, 600.0, 700.0, 300.0), Rect::new(300.0, 500.0, 400.0, 300.0)]);
+        s.panels[0].tabs[0].key = "dev.whaybench.input#1".into();
+        s.panels[0].tabs.push(Tab { id: 99, key: "dev.whaybench.answer#1".into(), name: "a".into() });
+        s.panels[0].active = 1;
+        let free = s.panels[1].pid;
+        s.raise(free);
+        assert_eq!(s.panels.last().map(|p| p.pid), Some(free));
     }
     #[test]
     fn the_input_panel_stays_above_a_free_panel_over_it() {
