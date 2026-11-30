@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- An agent add-on's `args`, `resume` and `prompt` can name the Whaybench program and data folder with `{exe}` and
+  `{data}`, as its settings templates can: for an agent whose permissions are given on its command line.
+
 ## [0.10.3] - 2026-11-30
 
 ### Changed

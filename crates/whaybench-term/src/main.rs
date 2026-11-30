@@ -140,6 +140,11 @@ impl Relay {
             }
         };
         if let wb_core::container::Place::Refused(why) = &place { return Err(why.clone()); }
+        // A project's conversation keeps its data in the project's place (the same path in its container).
+        if let Some(a) = &agent {
+            let data = project.as_ref().map_or_else(|| self.data.root.clone(), |p| p.open_at.clone());
+            args = a.fill_args(args, &paths::own_exe().map_err(|e| e.to_string())?.with_file_name("whaybench"), &data).map_err(|e| e.to_string())?;
+        }
         // Which root this tab's sessions are looked for in: a project's records count only for its own tabs.
         if !sessions::set_tab_project(&self.data, &self.tab, project.as_ref().map(|p| p.id.as_str())) { return Err(wb_core::i18n::t("briefsafe-project-closed").to_string()); }
         // The map is kept every turn: its tool (the plugin's MCP server) runs without asking. Attaching to a session

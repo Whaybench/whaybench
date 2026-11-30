@@ -193,6 +193,13 @@ impl Agent {
         out
     }
 
+    /// The program's arguments with `{exe}`, `{data}` and `{hook}` filled in as the templates have them: a setting that
+    /// names Whaybench's program or data folder (an agent's permission for them) differs from one install to the next.
+    pub fn fill_args(&self, args: Vec<String>, exe: &Path, data: &Path) -> Result<Vec<String>> {
+        let fill = Fill { exe: exe.to_str().ok_or("command path is not UTF-8")?, data: data.to_str().ok_or("data path is not UTF-8")?, hook: format!("{} hook {}", shell_quote(exe)?, self.id) };
+        Ok(args.iter().map(|a| fill.text(a)).collect())
+    }
+
     /// The arguments that give a new session its first prompt, if the add-on has them.
     pub fn first_prompt(&self, text: &str) -> Option<Vec<String>> {
         (!self.prompt.is_empty()).then(|| self.prompt.iter().map(|a| a.replace("{prompt}", text)).collect())
@@ -541,6 +548,8 @@ mod tests {
         assert_eq!(a, ["--no-daemon", "--sandbox", "workspace-write", "resume", "sid"]);
         assert_eq!(codex.args(&[]).len(), 3);
         assert!(!a.iter().any(|s| s.contains("bypass")));
+        let filled = codex.fill_args(vec![r#"{"allow":["read_file({exe}-view)","write_file({data}/view)"]}"#.into(), "sid".into()], Path::new("/b/whaybench"), Path::new("/d"))?;
+        assert_eq!(filled, [r#"{"allow":["read_file(/b/whaybench-view)","write_file(/d/view)"]}"#, "sid"], "an argument names this install's paths");
         assert!(codex.context("sid", true)?.unwrap().contains("Its description has the rules"), "the whole note at the start");
         let each = codex.context("sid", false)?.unwrap();
         assert!(each.starts_with("Whaybench session sid.") && each.len() < 200, "one line with each prompt: {each}");

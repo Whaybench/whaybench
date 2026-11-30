@@ -2,3 +2,6 @@ target/
 third_party/smithay/
 # Screenshots and other pictures taken while working; the README picture is in docs/images.
 /*.png
+# AI agents keep local settings and allow-listed commands here; they can hold secrets.
+.claude/
+.codex/

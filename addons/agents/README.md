@@ -41,7 +41,7 @@ An agent without these cannot keep the map or the session list.
 | `busy` | no | What it writes when it begins to work: from then until `ready` is written again, the Input panel does not send a first prompt |
 | `usage` | no | Where the agent's context and plan usage are read, for the notifications panel. `codex-rollout`: the last `token_count` line of Codex's session file, read when a turn ends. Without it the panel shows no usage for the agent's sessions |
 
-In templates, these are filled in text values: `{exe}` the Whaybench program, `{data}` the data folder, `{hook}` the hook command (`'<exe>' hook <id>`). In `context.md` and `prompt.md`: `{session}`.
+In templates and in `args`, `resume` and `prompt`, these are filled in text values: `{exe}` the Whaybench program, `{data}` the data folder, `{hook}` the hook command (`'<exe>' hook <id>`). In `context.md` and `prompt.md`: `{session}`.
 
 The settings folder is readable only by the person (700, files 600).
 
