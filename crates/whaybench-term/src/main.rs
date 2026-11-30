@@ -85,6 +85,7 @@ impl Relay {
     /// Starts Claude Code on a new terminal of its own, at the size this terminal has now. The size must be
     /// right before the program starts, or Claude Code's input line stays one line high.
     fn start(&mut self, args: &[String]) -> Result<(), String> {
+        let reopened = match args { [flag, id] if flag == "--resume" => Some(id.clone()), _ => None };
         self.started = Instant::now();
         self.started_at = std::time::SystemTime::now();
         self.hooked = false;
@@ -150,6 +151,9 @@ impl Relay {
         }
         // Which root this tab's sessions are looked for in: a project's records count only for its own tabs.
         if !sessions::set_tab_project(&self.data, &self.tab, project.as_ref().map(|p| p.id.as_str())) { return Err(wb_core::i18n::t("briefsafe-project-closed").to_string()); }
+        // A hidden session opened again is listed again at once, as Claude Code's start hook says it: an agent that runs
+        // no hook before its first prompt (Antigravity, on --conversation) would leave it hidden until then.
+        if let Some(id) = &reopened && sessions::record_of(&self.data, id).is_some_and(|r| r["ended"] == true) { sessions::unend(&self.data, id); }
         // The map is kept every turn: its tool (the plugin's MCP server) runs without asking. Attaching to a session
         // in the background takes no options; that session was started with them.
         if !addon && args.first().is_none_or(|a| a != "attach") {

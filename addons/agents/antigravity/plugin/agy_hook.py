@@ -178,7 +178,9 @@ def tell_state(agent_state):
 
 
 def in_container():
-    return os.path.exists("/run/.containerenv")
+    # A Briefsafe project's container: podman's mark and the variable only that container is given (container.rs), not a
+    # toolbox or distrobox, which have the mark too and the person's own agy settings.
+    return os.path.exists("/run/.containerenv") and bool(os.environ.get("WHAYBENCH_AGENT_ADDONS"))
 
 
 def setup(plugin, settings):
@@ -188,7 +190,9 @@ def setup(plugin, settings):
     os.makedirs(os.path.dirname(settings), exist_ok=True)
     with open(settings + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        run = subprocess.run(["agy", "plugin", "install", plugin], capture_output=True, text=True)
+        # Where the tab finds it too: PATH, then ~/.local/bin (a desktop's PATH may not have it).
+        agy = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
+        run = subprocess.run([agy, "plugin", "install", plugin], capture_output=True, text=True)
         if in_container():
             leave_sandbox_out(settings)
     if run.returncode != 0:

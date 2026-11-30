@@ -336,7 +336,8 @@ fn agent_program_files(s: &Stub, home: &Path) -> Vec<(String, PathBuf, Option<Pa
     names.into_iter().filter_map(|name| {
         // Where the host finds it: ~/.local/bin first, else on PATH (an npm prefix).
         let real = std::fs::canonicalize(local.join(&name)).ok().or_else(|| which(&name).and_then(|p| std::fs::canonicalize(p).ok()))?;
-        let at = (real.parent() == Some(local.as_path())).then(|| Path::new(LOCAL_BIN_IN_CONTAINER).join(&name));
+        // By the file's own name: a link there (agy -> agy-1.2) would lead back to the links' folder in there.
+        let at = (real.parent() == Some(local.as_path())).then(|| real.file_name().map(|f| Path::new(LOCAL_BIN_IN_CONTAINER).join(f))).flatten();
         Some((name, real, at))
     }).collect()
 }
@@ -382,8 +383,10 @@ pub fn start(s: &Stub, programs: &[PathBuf]) -> Result<(), String> {
         // The plugins' marketplaces, as the person's own list names them (the project's copy is its agents' to change).
         let mut read = programs.to_vec();
         // The folders of the agent add-ons' programs (a file in ~/.local/bin itself is mounted on its own, run_args).
+        // Not one run_args mounts anyway (~/.cargo/bin...): podman refuses a place mounted twice.
+        let fixed = [home.join(".claude/plugins/cache"), home.join(".rustup"), home.join(".cargo/bin"), home.join(".local/bin")];
         for (_, real, at) in agent_program_files(s, &home) {
-            if let (None, Some(dir)) = (at, real.parent()) && !read.iter().any(|p| p == dir) { read.push(dir.to_path_buf()); }
+            if let (None, Some(dir)) = (at, real.parent()) && !read.iter().chain(&fixed).any(|p| p == dir) { read.push(dir.to_path_buf()); }
         }
         read.extend(marketplaces(&home.join(".claude/plugins/known_marketplaces.json"), &home));
         // The first open fetches the image: its progress is shown, not hidden in a run that seems to hang.
@@ -465,7 +468,11 @@ pub fn reconcile(host: &Data) {
 }
 
 /// Whaybench's own folder, followed through links; `start` adds the agents' (`agent_program_files`).
-pub fn programs(own: &Path) -> Vec<PathBuf> { real_dir(own).into_iter().collect() }
+pub fn programs(own: &Path) -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    // Not ~/.local/bin itself: it is the program links' own folder in there.
+    real_dir(own).into_iter().filter(|d| *d != home.join(".local/bin")).collect()
+}
 
 fn which(program: &str) -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(program)).find(|f| f.is_file()))
@@ -669,11 +676,13 @@ mod tests {
         let (home, host) = (dir.path().join("h"), Data::new(dir.path().join("data")));
         crate::addons::install_bundled(&host);
         std::fs::create_dir_all(home.join(".local/bin")).unwrap();
-        std::fs::write(home.join(".local/bin/agy"), "program").unwrap();
+        // agy as a link to its versioned file beside it.
+        std::fs::write(home.join(".local/bin/agy-1.2"), "program").unwrap();
+        std::os::unix::fs::symlink(home.join(".local/bin/agy-1.2"), home.join(".local/bin/agy")).unwrap();
         let s = Stub::new(&host, "up", "Up", Path::new("/w/up"));
         let agy = agent_program_files(&s, &home).into_iter().find(|(n, _, _)| n == "agy").expect("Antigravity's program, by its add-on");
-        assert_eq!(agy.2.as_deref(), Some(Path::new("/opt/whaybench/local-bin/agy")));
-        assert!(agent_programs(&s, &home).contains(&("agy".into(), PathBuf::from("/opt/whaybench/local-bin/agy"))), "its link leads to where it is mounted");
+        assert_eq!(agy.2.as_deref(), Some(Path::new("/opt/whaybench/local-bin/agy-1.2")), "the file itself, not the link beside it");
+        assert!(agent_programs(&s, &home).contains(&("agy".into(), PathBuf::from("/opt/whaybench/local-bin/agy-1.2"))), "its link leads to where it is mounted");
         let a = run_args(&s, "img:1", &home, &[], None).join(" ");
         assert!(a.contains(&format!("-v {}:/opt/whaybench/local-bin:ro", home.join(".local/bin").display())), "the folder, so an update shows: {a}");
     }

@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as d:
     h.subprocess.run = lambda args, **k: calls.append(args) or type("R", (), {"returncode": 0, "stderr": ""})()
     h.in_container = lambda: False
     h.setup("/p", settings)
-    assert calls == [["agy", "plugin", "install", "/p"]] and not os.path.exists(settings), "on the host: the plugin only"
+    assert calls[0][1:] == ["plugin", "install", "/p"] and calls[0][0].endswith("agy") and not os.path.exists(settings), "on the host: the plugin only"
     os.makedirs(os.path.dirname(settings), exist_ok=True); open(settings, "w").write('{"model": "m"}')
     h.in_container = lambda: True
     h.setup("/p", settings)

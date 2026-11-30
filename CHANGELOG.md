@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `{data}`, as its settings templates can: for an agent whose permissions are given on its command line.
 
 ### Fixed
+- A hidden conversation opened again is listed again at once, for an agent that runs no hook before its first
+  prompt (Antigravity) too.
 - `whaybench-view --help` and `whaybench-files --help` print their usage on standard output and succeed; they
   exited with an error, so an agent took the help for a failure.
 - An add-on a new version brings to a Whaybench used before comes with all its files; before, only its first file
