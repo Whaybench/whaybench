@@ -316,7 +316,23 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     // A divider that shows: the pointer keeps its shape over it in Whaybench's screen.
     split.set_wide_handle(true);
     split.set_vexpand(true);
-    area.append(&split);
+    // A round grip with an up-down arrow on the middle of the divider, so it reads as something to drag. It takes no
+    // pointer: a press on it is the divider's.
+    let grip = gtk::Label::new(Some("↕"));
+    grip.add_css_class("grip");
+    grip.set_can_target(false);
+    grip.set_halign(gtk::Align::Center);
+    grip.set_valign(gtk::Align::Start);
+    grip.set_visible(false);
+    let over = gtk::Overlay::new();
+    over.set_child(Some(&split));
+    over.add_overlay(&grip);
+    over.set_vexpand(true);
+    area.append(&over);
+    {
+        let grip = grip.clone();
+        split.connect_position_notify(move |s| grip.set_margin_top((s.position() + 3 - 12).max(0)));
+    }
     win.set_child(Some(&area));
 
     let history: Vec<Value> = wb_core::paths::read_kept(&history_file(&d));
@@ -408,6 +424,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                     // The whole card up to 260 px at first; the divider moves it, the answer keeps its 80 px.
                     let (_, natural, _, _) = card.measure(gtk::Orientation::Vertical, split.width().max(1));
                     card_room.set_visible(true);
+                    grip.set_visible(true);
                     split.set_position(natural.min(260));
                     status::focus_app(&d, "dev.whaybench.answer");
                 }
@@ -417,6 +434,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                     if shown.is_some() { w.shown.borrow_mut().clear(); }
                     card.set_visible(false);
                     card_room.set_visible(false);
+                    grip.set_visible(false);
                 }
             }
             *card_of.borrow_mut() = next.map(id_of);

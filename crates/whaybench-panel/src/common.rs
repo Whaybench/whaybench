@@ -335,6 +335,8 @@ button.flat.chosen {{ background: alpha({accent}, 0.22); font-weight: bold; }}
 /* The chosen one of a row of tabs (a stack switcher), drawn like a chosen flat button. */
 stackswitcher > button:checked {{ background: alpha({accent}, 0.22); font-weight: bold; }}
 flowboxchild {{ padding: 0; min-height: 0; }}
+/* The answer panel's divider grip: a round hollow with an up-down arrow cut in. */
+.grip {{ background: {bar}; color: {soft}; border: 1px solid {line}; border-radius: 12px; min-width: 22px; min-height: 22px; padding: 0; font-size: 13px; box-shadow: inset 0 1px 3px rgba(0,0,0,0.35); }}
 .code {{ font-family: '{mono}', monospace; background: {bar}; border-radius: 6px; padding: 6px 8px; }}
 .cell {{ padding: 3px 8px; border: 1px solid {line}; }}
 .head {{ font-weight: bold; background: {bar}; }}
