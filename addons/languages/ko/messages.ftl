@@ -347,6 +347,7 @@ briefsafe-snapshot-taken = 상태 저장 완료
 briefsafe-snapshot-warning = 상태 저장 완료 · { $why }
 briefsafe-unreadable = 프로젝트 기록 읽기 실패
 briefsafe-not-isolated = 격리 없음(podman 또는 이미지 없음) · 에이전트가 사용자 권한으로 실행됨
+briefsafe-paste-hint = 터미널 붙여넣기: Ctrl+Shift+V
 briefsafe-logout-queued = { $what } · 끝난 뒤 로그아웃
 keyring-waiting = 키링 잠금 해제 대기 중 · 키링 암호 창에 암호 입력
 keyring-unlock = 암호 입력

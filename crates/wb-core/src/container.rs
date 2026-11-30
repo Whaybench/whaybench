@@ -77,7 +77,7 @@ pub fn running(s: &Stub) -> bool {
 fn real_dir(program: &Path) -> Option<PathBuf> { std::fs::canonicalize(program).ok()?.parent().map(Path::to_path_buf) }
 
 /// What the container is started with (spec 3.22). `home` is the person's home folder, `programs` the folders of the
-/// programs the agents run (Whaybench's own, Claude Code's, Codex's), `display` the folder of the project's own display.
+/// programs the agents run (Whaybench's own and each agent's), `display` the folder of the project's own display.
 pub fn run_args(s: &Stub, image: &str, home: &Path, programs: &[PathBuf], display: Option<&Path>) -> Vec<String> {
     let path = |p: &Path| p.to_string_lossy().to_string();
     let data = path(&s.open_at);
@@ -110,6 +110,9 @@ pub fn run_args(s: &Stub, image: &str, home: &Path, programs: &[PathBuf], displa
     bind(&bin_dir(s), &home.join(".local/bin"), true);
     // Programs and plugins are code: read-only where they are installed. A rustup toolchain too, where there is one.
     for p in [home.join(".claude/plugins/cache"), home.join(".rustup"), home.join(".cargo/bin")].iter().chain(programs).filter(|p| p.exists()) { bind(p, p, true); }
+    // A program that is a file in ~/.local/bin itself: that folder, elsewhere (its own place is the links' in there).
+    // The folder, not the file: a program that updates itself swaps its file, and a file mounted stays the old one.
+    if agent_program_files(s, home).iter().any(|(_, _, at)| at.is_some()) { bind(&home.join(".local/bin"), Path::new(LOCAL_BIN_IN_CONTAINER), true); }
     a.extend(["--tmpfs".into(), format!("{}:ro,notmpcopyup,size=64k", path(&resting))]);
     for (k, v) in [
         ("HOME", if s.vault { format!("{data}/home") } else { path(home) }),
@@ -252,7 +255,7 @@ fn merge_top(own: &mut serde_json::Value, host: &serde_json::Value, keys: &[&str
 }
 
 /// The agents' ~/.local/bin in the container: links to the real places of the person's agent programs (Whaybench's
-/// commands, Claude Code, Codex), nothing else of that folder. Made again at each start.
+/// commands, Claude Code and each agent add-on's), nothing else of that folder. Made again at each start.
 /// The program links' folder: in the project's data, or for a vault in its run folder (a FUSE folder cannot be mounted).
 fn bin_dir(s: &Stub) -> PathBuf { if s.vault { crate::vault::run_dir(s).join("bin") } else { s.stored().root.join("cache/bin") } }
 
@@ -262,12 +265,12 @@ pub fn programs_bin(s: &Stub, home: &Path) -> Result<(), String> {
         // and a folder made anew would leave it the old one, emptied. Its links are put in place one by one.
         let dir = bin_dir(s);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let programs = agent_programs(home);
+        let programs = agent_programs(s, home);
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if !programs.iter().any(|(n, _)| e.file_name() == *n) { let _ = std::fs::remove_file(e.path()); }
+            if !programs.iter().any(|(n, _)| e.file_name() == n.as_str()) { let _ = std::fs::remove_file(e.path()); }
         }
         for (name, real) in programs {
-            let at = dir.join(name);
+            let at = dir.join(&name);
             if std::fs::read_link(&at).is_ok_and(|t| t == real) { continue; }
             // Made beside and renamed over: a tab starting meanwhile finds the old link or the new one, never none.
             let tmp = dir.join(format!(".{name}.{}", std::process::id()));
@@ -284,7 +287,7 @@ pub fn programs_bin(s: &Stub, home: &Path) -> Result<(), String> {
     }
     let rest = s.stored().root;
     crate::beneath::mkdir(&rest, Path::new("cache/bin")).map_err(|e| e.to_string())?;
-    for (name, real) in agent_programs(home) { crate::beneath::link(&rest, &Path::new("cache/bin").join(name), &real).map_err(|e| e.to_string())?; }
+    for (name, real) in agent_programs(s, home) { crate::beneath::link(&rest, &Path::new("cache/bin").join(name), &real).map_err(|e| e.to_string())?; }
     Ok(())
 }
 
@@ -312,15 +315,30 @@ pub fn close_tabs(s: &Stub, host: &Data, wait: std::time::Duration) {
 pub fn closing_done(s: &Stub) { let _ = std::fs::remove_file(closing_mark(s)); }
 
 /// The agents' programs and where they really are.
-fn agent_programs(home: &Path) -> Vec<(&'static str, PathBuf)> {
-    let mut out = Vec::new();
-    for name in ["whaybench", "whaybench-view", "whaybench-project", "whaybench-files", "claude", "codex"] {
-        // Where the host finds it: ~/.local/bin first, else on PATH (an npm prefix); a program that is a file in
-        // ~/.local/bin itself is not mounted (that folder is this one in there).
-        let found = std::fs::canonicalize(home.join(".local/bin").join(name)).ok().or_else(|| which(name).and_then(|p| std::fs::canonicalize(p).ok()));
-        if let Some(real) = found.filter(|r| r.parent() != Some(&home.join(".local/bin"))) { out.push((name, real)); }
+fn agent_programs(s: &Stub, home: &Path) -> Vec<(String, PathBuf)> {
+    agent_program_files(s, home).into_iter().map(|(name, real, at)| (name, at.unwrap_or(real))).collect()
+}
+
+/// Where the person's ~/.local/bin is mounted, read-only, when an agent's program is a file in it (Antigravity's
+/// `agy`): its own place in there is the program links' folder.
+const LOCAL_BIN_IN_CONTAINER: &str = "/opt/whaybench/local-bin";
+
+/// The programs the project's agents run: Whaybench's, Claude Code's and each agent add-on's (its `command`), as
+/// (name, where the host has it, and where it is mounted when that is not the same place).
+fn agent_program_files(s: &Stub, home: &Path) -> Vec<(String, PathBuf, Option<PathBuf>)> {
+    let mut names: Vec<String> = ["whaybench", "whaybench-view", "whaybench-project", "whaybench-files", "claude"].map(String::from).to_vec();
+    if let Some(host) = s.open_at.ancestors().nth(3) {
+        for a in crate::agents::list(host).into_iter().filter_map(|(id, _)| crate::agents::load(host, &id).ok()) {
+            if !a.command.contains('/') && !names.contains(&a.command) { names.push(a.command); }
+        }
     }
-    out
+    let local = home.join(".local/bin");
+    names.into_iter().filter_map(|name| {
+        // Where the host finds it: ~/.local/bin first, else on PATH (an npm prefix).
+        let real = std::fs::canonicalize(local.join(&name)).ok().or_else(|| which(&name).and_then(|p| std::fs::canonicalize(p).ok()))?;
+        let at = (real.parent() == Some(local.as_path())).then(|| Path::new(LOCAL_BIN_IN_CONTAINER).join(&name));
+        Some((name, real, at))
+    }).collect()
 }
 
 /// One at a time per project: two starts (two tabs, a tab and `open`) must not remove each other's container.
@@ -363,6 +381,10 @@ pub fn start(s: &Stub, programs: &[PathBuf]) -> Result<(), String> {
         if let Err(e) = &display { crate::log::warn("session", "no display for the project", e, &[("project", s.id.clone())]); }
         // The plugins' marketplaces, as the person's own list names them (the project's copy is its agents' to change).
         let mut read = programs.to_vec();
+        // The folders of the agent add-ons' programs (a file in ~/.local/bin itself is mounted on its own, run_args).
+        for (_, real, at) in agent_program_files(s, &home) {
+            if let (None, Some(dir)) = (at, real.parent()) && !read.iter().any(|p| p == dir) { read.push(dir.to_path_buf()); }
+        }
         read.extend(marketplaces(&home.join(".claude/plugins/known_marketplaces.json"), &home));
         // The first open fetches the image: its progress is shown, not hidden in a run that seems to hang.
         let have = Command::new("podman").args(["image", "exists", &image]).status().is_ok_and(|st| st.success());
@@ -442,16 +464,8 @@ pub fn reconcile(host: &Data) {
     }
 }
 
-/// The folders of the programs the agents run, followed through links: Whaybench's own and each agent on PATH.
-pub fn programs(own: &Path) -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    // Not ~/.local/bin itself: it is the program links' own folder in there.
-    let mut dirs: Vec<PathBuf> = std::iter::once(own.to_path_buf()).chain(["claude", "codex"].iter().filter_map(|p| which(p))).filter_map(|p| real_dir(&p))
-        .filter(|d| *d != home.join(".local/bin")).collect();
-    dirs.sort();
-    dirs.dedup();
-    dirs
-}
+/// Whaybench's own folder, followed through links; `start` adds the agents' (`agent_program_files`).
+pub fn programs(own: &Path) -> Vec<PathBuf> { real_dir(own).into_iter().collect() }
 
 fn which(program: &str) -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(program)).find(|f| f.is_file()))
@@ -515,6 +529,12 @@ pub fn login_args(s: &Stub, agent: &crate::agents::Agent) -> Result<Vec<String>,
     a.extend([format!("{var}={folder}"), name(s), program]);
     a.extend(agent.login.iter().cloned());
     Ok(a)
+}
+
+/// Runs `program` with `args` in the project's running container, as its agents run there; waits for it.
+pub fn run(s: &Stub, program: &str, args: &[String]) -> Result<(), String> {
+    let out = Command::new("podman").args(["exec", &name(s), program]).args(args).stdin(Stdio::null()).output().map_err(|e| format!("podman: {e}"))?;
+    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
 /// podman's arguments for a viewer (`less` on a log) in the project's container, on the terminal that runs podman.
@@ -641,6 +661,21 @@ mod tests {
         assert!(!a.contains("/h/.local/lib") && a.contains(":/h/.local/bin:ro"), "only the agents' program links");
         let other = Stub::new(&Data::new(PathBuf::from("/h2/whaybench")), "up", "Up", Path::new("/w/up"));
         assert_ne!(name(&s), name(&other), "another data folder's project of the same id");
+    }
+
+    #[test]
+    fn an_add_on_agents_program_in_the_persons_local_bin_is_mounted_on_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, host) = (dir.path().join("h"), Data::new(dir.path().join("data")));
+        crate::addons::install_bundled(&host);
+        std::fs::create_dir_all(home.join(".local/bin")).unwrap();
+        std::fs::write(home.join(".local/bin/agy"), "program").unwrap();
+        let s = Stub::new(&host, "up", "Up", Path::new("/w/up"));
+        let agy = agent_program_files(&s, &home).into_iter().find(|(n, _, _)| n == "agy").expect("Antigravity's program, by its add-on");
+        assert_eq!(agy.2.as_deref(), Some(Path::new("/opt/whaybench/local-bin/agy")));
+        assert!(agent_programs(&s, &home).contains(&("agy".into(), PathBuf::from("/opt/whaybench/local-bin/agy"))), "its link leads to where it is mounted");
+        let a = run_args(&s, "img:1", &home, &[], None).join(" ");
+        assert!(a.contains(&format!("-v {}:/opt/whaybench/local-bin:ro", home.join(".local/bin").display())), "the folder, so an update shows: {a}");
     }
 
     #[test]

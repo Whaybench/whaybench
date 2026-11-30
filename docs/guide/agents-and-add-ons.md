@@ -64,12 +64,8 @@ from.
 ## Connect Antigravity CLI
 
 Whaybench includes an Antigravity add-on, **Sessions → New conversation → Antigravity**. It needs `agy` and `python3`.
-Its hooks and map tool are an agy plugin that the Linux installer installs, and updates with each Whaybench version,
-when it finds `agy`. If you installed `agy` later, run:
-
-```sh
-agy plugin install "$(whaybench addons)/agents/antigravity/plugin"
-```
+Its hooks and map tool are an agy plugin: Whaybench installs it, as it comes with this version, each time an
+Antigravity tab opens, into the agy that tab runs.
 
 The plugin does nothing in agy sessions outside Whaybench. In a Whaybench tab, agy may run Whaybench's own commands
 without asking, inside its sandbox, and write to the same Whaybench folders as Codex. Reading the panel browser's page
@@ -79,8 +75,11 @@ Firefox, which agy's sandbox cannot see: those run outside it, also without aski
 When the **Answer** panel is open, a question from agy shows there as a card, and your answer is sent as the next
 prompt. With the panel closed, agy asks in the terminal. agy's status line shows a second line with the context and
 the plan's 5-hour and weekly use, and the notifications panel shows the same, apart from Claude Code's. In a
-Whaybench tab this second line takes the place of a status line you set up in agy yourself. Briefsafe
-projects are not supported for Antigravity yet.
+Whaybench tab this second line takes the place of a status line you set up in agy yourself.
+
+In an isolated [Briefsafe project](briefsafe.md), agy runs in the project's container and signs in there, once for each
+project: the first Antigravity tab shows agy's sign-in. agy's own sandbox cannot start in the container, so agy runs
+there without it, in its default mode: the container keeps it in the project.
 
 ## Check what each agent records
 

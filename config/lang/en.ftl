@@ -347,6 +347,7 @@ briefsafe-snapshot-taken = State saved
 briefsafe-snapshot-warning = State saved · { $why }
 briefsafe-unreadable = This project's record could not be read.
 briefsafe-not-isolated = Opened without a container (no podman or image for this system): its agents run as you, outside isolation.
+briefsafe-paste-hint = Paste in a terminal: Ctrl+Shift+V
 briefsafe-logout-queued = { $what } · logging out when it ends
 keyring-waiting = Waiting for the keyring: give its password in its window
 keyring-unlock = Enter password

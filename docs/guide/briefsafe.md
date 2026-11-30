@@ -94,7 +94,12 @@ image is known but cannot be downloaded, login fails.
   **Codex** beside **Inner login** in the open, isolated project. Enter the code from the **View** terminal on the page
   that opens in Firefox, or follow the terminal's link. Repeat this sign-in for each project that uses Codex.
 
-On the project's **Sessions** tab, click **Claude** or **Codex** to start a conversation.
+- **Antigravity.** Open an Antigravity conversation in the project. agy shows its sign-in in the tab: choose **Google
+  OAuth**, open the link, sign in and paste the code back into the tab. agy keeps this sign-in in the project. Repeat
+  it for each project that uses Antigravity. If you install `agy` while the project is open, close and open the project
+  once.
+
+On the project's **Sessions** tab, click **Claude**, **Codex** or **Antigravity** to start a conversation.
 
 After you install or update a Claude Code plugin on the host, log out of the project and log in again to bring it in.
 

@@ -68,6 +68,8 @@ fn run(mut args: Vec<String>, data: &Data) -> Result<(), String> {
 }
 
 fn main() {
+    // Asked for: the usage on standard output and a success, as whaybench-project gives it.
+    if matches!(std::env::args().nth(1).as_deref(), Some("-h" | "--help")) { println!("{HELP}"); return; }
     paths::private_files();
     let Some(root) = paths::resolve(None, |k| std::env::var(k).ok()) else { eprintln!("error: no data directory"); std::process::exit(1) };
     if let Err(e) = run(std::env::args().skip(1).collect(), &Data::new(root)) { eprintln!("{e}"); std::process::exit(1); }

@@ -1,4 +1,4 @@
-//! The bundled Antigravity add-on: `whaybench addons` writes it with its agy plugin, and the plugin's hook script turns
+//! The bundled Antigravity add-on: written with its agy plugin, and the plugin's hook script turns
 //! agy's events into the ones `whaybench hook antigravity` reads. Needs python3 (skipped without it).
 use std::{io::Write, path::Path, process::{Command, Stdio}};
 
@@ -9,12 +9,13 @@ fn python() -> bool { Command::new("python3").arg("--version").output().is_ok_an
 #[test]
 fn the_plugin_is_written_and_its_hook_records_the_session() {
     let dir = tempfile::tempdir().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_whaybench")).args(["addons", "--data-dir"]).arg(dir.path()).output().unwrap();
-    assert!(out.status.success(), "{out:?}");
-    let addons = String::from_utf8(out.stdout).unwrap();
-    let plugin = Path::new(addons.trim()).join("agents/antigravity/plugin");
+    wb_core::addons::install_bundled(&wb_core::paths::Data::new(dir.path().to_path_buf()));
+    let addon = dir.path().join("addons/agents/antigravity");
+    let plugin = addon.join("plugin");
     for f in ["plugin.json", "hooks.json", "mcp_config.json", "agy_hook.py"] { assert!(plugin.join(f).is_file(), "{f}"); }
-    assert!(Path::new(addons.trim()).join("agents/antigravity/agent.json").is_file());
+    // Each tab first installs the plugin from where the add-on is, into the agy it starts.
+    let agent = wb_core::agents::load(dir.path(), "antigravity").unwrap();
+    assert_eq!(agent.setup_args(&addon).unwrap(), ["python3", &format!("{}/plugin/agy_hook.py", addon.display()), "setup"]);
     if !python() { return; }
 
     // The converter's own checks, from the repository's copy.

@@ -53,6 +53,11 @@ pub struct Agent {
     /// person opens for it.
     #[serde(default)]
     pub login: Vec<String>,
+    /// A command (program, then its arguments) run before each conversation tab starts the agent, where the tab runs
+    /// it (on the host or in a project's container); `{addon}` is the add-on's folder there. Antigravity installs its
+    /// plugin with it, and in a container leaves agy's own sandbox out (it cannot start there).
+    #[serde(default)]
+    setup: Vec<String>,
     pub login_page: Option<String>,
 }
 
@@ -173,7 +178,8 @@ impl Agent {
 
     /// What the person reads before confirming: the program and its arguments, the settings it writes, what it is told.
     pub fn summary(&self) -> (String, Vec<String>, String) {
-        let program = std::iter::once(self.command.as_str()).chain(self.args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+        let mut program = std::iter::once(self.command.as_str()).chain(self.args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+        if !self.setup.is_empty() { program = format!("{}\n{program}", self.setup.join(" ")); }
         let files = self.merge.keys().chain(self.write.keys()).cloned().collect();
         // Both texts the agent is told: at the start, and with each prompt.
         let told = self.context.iter().chain(&self.prompt_context).filter_map(|c| fs::read_to_string(self.dir.join(c)).ok()).collect::<Vec<_>>().join("\n\n");
@@ -195,9 +201,17 @@ impl Agent {
 
     /// The program's arguments with `{exe}`, `{data}` and `{hook}` filled in as the templates have them: a setting that
     /// names Whaybench's program or data folder (an agent's permission for them) differs from one install to the next.
-    pub fn fill_args(&self, args: Vec<String>, exe: &Path, data: &Path) -> Result<Vec<String>> {
+    /// `{addon}` is the add-on's folder where the agent runs (in a project's container, where the host's are mounted).
+    pub fn fill_args(&self, args: Vec<String>, exe: &Path, data: &Path, addon: &Path) -> Result<Vec<String>> {
         let fill = Fill { exe: exe.to_str().ok_or("command path is not UTF-8")?, data: data.to_str().ok_or("data path is not UTF-8")?, hook: format!("{} hook {}", shell_quote(exe)?, self.id) };
-        Ok(args.iter().map(|a| fill.text(a)).collect())
+        let addon = addon.to_str().ok_or("add-on path is not UTF-8")?;
+        Ok(args.iter().map(|a| fill.text(a).replace("{addon}", addon)).collect())
+    }
+
+    /// The command run before each tab starts the agent (program first), its folder being `addon` where it runs; None
+    /// without.
+    pub fn setup_args(&self, addon: &Path) -> Option<Vec<String>> {
+        (!self.setup.is_empty()).then(|| self.setup.iter().map(|a| a.replace("{addon}", &addon.to_string_lossy())).collect())
     }
 
     /// The arguments that give a new session its first prompt, if the add-on has them.
@@ -548,8 +562,8 @@ mod tests {
         assert_eq!(a, ["--no-daemon", "--sandbox", "workspace-write", "resume", "sid"]);
         assert_eq!(codex.args(&[]).len(), 3);
         assert!(!a.iter().any(|s| s.contains("bypass")));
-        let filled = codex.fill_args(vec![r#"{"allow":["read_file({exe}-view)","write_file({data}/view)"]}"#.into(), "sid".into()], Path::new("/b/whaybench"), Path::new("/d"))?;
-        assert_eq!(filled, [r#"{"allow":["read_file(/b/whaybench-view)","write_file(/d/view)"]}"#, "sid"], "an argument names this install's paths");
+        let filled = codex.fill_args(vec![r#"{"allow":["read_file({exe}-view)","write_file({data}/view)"],"run":"{addon}/x"}"#.into(), "sid".into()], Path::new("/b/whaybench"), Path::new("/d"), Path::new("/a/codex"))?;
+        assert_eq!(filled, [r#"{"allow":["read_file(/b/whaybench-view)","write_file(/d/view)"],"run":"/a/codex/x"}"#, "sid"], "an argument names this install's paths");
         assert!(codex.context("sid", true)?.unwrap().contains("Its description has the rules"), "the whole note at the start");
         let each = codex.context("sid", false)?.unwrap();
         assert!(each.starts_with("Whaybench session sid.") && each.len() < 200, "one line with each prompt: {each}");

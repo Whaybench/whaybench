@@ -232,6 +232,8 @@ pub(super) fn set_lines(p: &P, st: Option<&wb_core::roots::Stub>) {
     set(&p.note, note);
     // The Sessions tab: a new conversation of each agent, over the list.
     let new = wb_core::agents::list(&p.d.root).into_iter().map(|(id, name)| a(&format!("new:{id}"), &e(if id == wb_core::agents::CLAUDE { "Claude" } else { &name }))).collect::<Vec<_>>().join(" · ");
+    // A sign-in in a conversation tab (a code, a token) is pasted the terminal's way, not with Ctrl+V.
+    let new = format!("{new}\n<span size='smaller' alpha='60%'>{}</span>", t("briefsafe-paste-hint"));
     set(&p.agents, if p.tab == SESSIONS && p.over.is_none() { new } else { String::new() });
 }
 

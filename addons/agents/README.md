@@ -34,6 +34,7 @@ An agent without these cannot keep the map or the session list.
 | `write` | no | `{ "settings file": "template" }`: the template becomes the whole settings file in `home`, each start. JSON or TOML |
 | `context` | no | A text file given to the agent at session start and with each prompt. English: only the agent reads it |
 | `prompt_context` | no | A shorter text file given with each prompt in place of `context`, which then goes only at session start. Text riding on every prompt stays in the conversation, so keep it to a line |
+| `setup` | no | A command, program first, run before each tab starts the agent, where the tab runs it (on the host, or in a Briefsafe project's container); `{addon}` is the add-on's folder there. It runs without the variable of the agent's own settings folder (`home`). Antigravity's installs its agy plugin and, in a container, leaves agy's own sandbox out |
 | `login` | no | Arguments that sign the agent in where it has no browser of its own, such as a code the person enters on a page (Codex's `login --device-auth`). A Briefsafe project's agents keep a login of the project's own: the project panel runs this in its container, in a terminal of the view. Without it the panel offers no sign-in for the agent |
 | `login_page` | no | The https page the person opens for that sign-in, shown in the browser tab beside it |
 | `trust` | no | The command inside the agent where the person trusts the hooks; Whaybench says so when its tab opens |
@@ -41,7 +42,7 @@ An agent without these cannot keep the map or the session list.
 | `busy` | no | What it writes when it begins to work: from then until `ready` is written again, the Input panel does not send a first prompt |
 | `usage` | no | Where the agent's context and plan usage are read, for the notifications panel. `codex-rollout`: the last `token_count` line of Codex's session file, read when a turn ends. Without it the panel shows no usage for the agent's sessions |
 
-In templates and in `args`, `resume` and `prompt`, these are filled in text values: `{exe}` the Whaybench program, `{data}` the data folder, `{hook}` the hook command (`'<exe>' hook <id>`). In `context.md` and `prompt.md`: `{session}`.
+In templates and in `args`, `resume` and `prompt`, these are filled in text values: `{exe}` the Whaybench program, `{data}` the data folder, `{hook}` the hook command (`'<exe>' hook <id>`); in `args`, `resume`, `prompt` and `setup` also `{addon}`, the add-on's folder where the agent runs (in a Briefsafe project's container, where the host's add-ons are mounted). In `context.md` and `prompt.md`: `{session}`.
 
 The settings folder is readable only by the person (700, files 600).
 
@@ -50,6 +51,6 @@ The settings folder is readable only by the person (700, files 600).
 `codex/` is the Codex CLI.
 
 `antigravity/` is the Antigravity CLI (`agy`). agy's hooks have their own shape (`conversationId`, `injectSteps`), so
-the add-on brings an agy plugin, `plugin/`: its hooks run `agy_hook.py`, which turns each event into the shape
+the add-on brings an agy plugin, `plugin/`, which `setup` installs into the agy each tab starts: its hooks run `agy_hook.py`, which turns each event into the shape
 `whaybench hook` reads and the answer back, and it gives agy the map tool. agy takes its permissions on the command
 line (`--settings`), so `args` names the Whaybench program and data folders with `{exe}` and `{data}`.

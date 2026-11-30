@@ -6,6 +6,7 @@ Whaybench reads Claude Code's shape (session_id, hook_event_name, tool_name, too
 hookSpecificOutput. This script turns one into the other both ways. It does nothing outside a Whaybench Antigravity
 tab: the plugin's hooks run in every agy session.
 """
+import fcntl
 import json
 import os
 import re
@@ -160,10 +161,69 @@ def whaybench():
     return shutil.which("whaybench") or os.path.expanduser("~/.local/bin/whaybench")
 
 
+# What agy is doing, as its status line says, told to Whaybench as Codex tells it (agent.json ready and busy): a first
+# prompt waits until agy waits for input, not while it signs in or asks to trust a folder.
+STATES = {"idle": "idle", "working": "working", "tool_use": "working", "reviewing": "working"}
+
+
+def tell_state(agent_state):
+    state = STATES.get(agent_state)
+    if not state:
+        return
+    try:
+        with open("/dev/tty", "w") as tty:
+            tty.write(f"\033]7501;state={state}\007")
+    except OSError:
+        pass
+
+
+def in_container():
+    return os.path.exists("/run/.containerenv")
+
+
+def setup(plugin, settings):
+    """Before each tab: this plugin into the agy the tab starts. In a Briefsafe project's container agy's own sandbox
+    cannot start (its auto mode turns it on), so agy runs there without it: the container is the sandbox. One at a time:
+    tabs that start together (restored after a restart) would install over each other and read a half-written file."""
+    os.makedirs(os.path.dirname(settings), exist_ok=True)
+    with open(settings + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        run = subprocess.run(["agy", "plugin", "install", plugin], capture_output=True, text=True)
+        if in_container():
+            leave_sandbox_out(settings)
+    if run.returncode != 0:
+        sys.stderr.write(run.stderr)
+        sys.exit(run.returncode)
+
+
+def leave_sandbox_out(settings):
+    try:
+        with open(settings, encoding="utf-8") as f:
+            kept = json.load(f)
+    except FileNotFoundError:
+        kept = {}
+    except (OSError, ValueError):
+        # A file agy is writing or cannot read: left as it is, not replaced by two keys.
+        return
+    if kept.get("agentMode") == "" and kept.get("enableTerminalSandbox") is False:
+        return
+    kept.update(agentMode="", enableTerminalSandbox=False)
+    # Written beside and renamed over: agy starting meanwhile reads the old file or the new one, never half of one.
+    part = f"{settings}.{os.getpid()}"
+    with open(part, "w", encoding="utf-8") as f:
+        json.dump(kept, f, indent=2)
+    os.replace(part, settings)
+
+
 def main():
+    if sys.argv[1:] == ["setup"]:
+        setup(os.path.dirname(os.path.abspath(__file__)), os.path.expanduser("~/.gemini/antigravity-cli/settings.json"))
+        return
     if sys.argv[1:] == ["statusline"]:
         # agy's status line command in a Whaybench tab (agent.json): the line Whaybench prints is shown under agy's own.
-        line = json.dumps(to_statusline(json.load(sys.stdin), time.time()))
+        status = json.load(sys.stdin)
+        tell_state(status.get("agent_state"))
+        line = json.dumps(to_statusline(status, time.time()))
         run = subprocess.run([whaybench(), "statusline"], input=line, capture_output=True, text=True)
         # Nothing known yet: no line, not an empty one under agy's.
         if run.stdout.strip():

@@ -3,7 +3,7 @@
   "command": "agy",
   "args": [
     "--settings",
-    "{\"permissions\":{\"allow\":[\"mcp(whaybench_map/context_map)\",\"command(whaybench)\",\"command(whaybench-view)\",\"command(whaybench-files)\",\"command(whaybench-project)\",\"read_file({exe})\",\"read_file({exe}-view)\",\"read_file({exe}-files)\",\"read_file({exe}-project)\",\"read_file({data})\",\"write_file({data}/view)\",\"write_file({data}/show)\",\"write_file({data}/projects)\",\"write_file({data}/node-files)\",\"write_file({data}/ask)\",\"write_file({data}/cache/subagents)\",\"write_file({data}/cache/ctl)\"]},\"statusLine\":{\"type\":\"command\",\"command\":\"python3 '{data}/addons/agents/antigravity/plugin/agy_hook.py' statusline\",\"enabled\":true,\"stack_with_default\":true}}"
+    "{\"permissions\":{\"allow\":[\"mcp(whaybench_map/context_map)\",\"command(whaybench)\",\"command(whaybench-view)\",\"command(whaybench-files)\",\"command(whaybench-project)\",\"read_file({exe})\",\"read_file({exe}-view)\",\"read_file({exe}-files)\",\"read_file({exe}-project)\",\"read_file({data})\",\"write_file({data}/view)\",\"write_file({data}/show)\",\"write_file({data}/projects)\",\"write_file({data}/node-files)\",\"write_file({data}/ask)\",\"write_file({data}/cache/subagents)\",\"write_file({data}/cache/ctl)\"]},\"statusLine\":{\"type\":\"command\",\"command\":\"python3 '{addon}/plugin/agy_hook.py' statusline\",\"enabled\":true,\"stack_with_default\":true}}"
   ],
   "resume": [
     "--conversation",
@@ -13,6 +13,13 @@
     "-i",
     "{prompt}"
   ],
+  "setup": [
+    "python3",
+    "{addon}/plugin/agy_hook.py",
+    "setup"
+  ],
   "context": "context.md",
-  "prompt_context": "prompt.md"
+  "prompt_context": "prompt.md",
+  "ready": "\u001b]7501;state=idle",
+  "busy": "\u001b]7501;state=working"
 }

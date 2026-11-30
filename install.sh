@@ -111,16 +111,6 @@ else
     say "Claude Code was not found. With Codex CLI, open a conversation with Session → New conversation → Codex."
 fi
 
-if command -v agy >/dev/null; then
-    # Antigravity CLI's hooks and map tool are the plugin of the bundled Antigravity add-on: written into the data
-    # folder by this version, and installed over the one before.
-    if addons=$("$LIB/whaybench" addons 2>/dev/null) && agy plugin install "$addons/agents/antigravity/plugin" >/dev/null 2>&1; then
-        say "Antigravity CLI plugin whaybench is installed and up to date (it applies to agy sessions started after it)"
-    else
-        say "Antigravity CLI plugin was not installed. Then run:  agy plugin install \"\$(whaybench addons)/agents/antigravity/plugin\""
-    fi
-fi
-
 # What the programs need from the system: missing packages are installed with sudo once the person says yes.
 osr=/etc/os-release; [ -r "$osr" ] || osr=/usr/lib/os-release
 distro=$( (. "$osr" && echo " ${ID:-} ${ID_LIKE:-} ") 2>/dev/null || true)

@@ -59,3 +59,20 @@ assert to_statusline({"model": {"id": "Claude Opus"}, "quota": claude_quota}, 10
 assert to_statusline({"model": None, "quota": quota}, 1000)["rate_limits"]["five_hour"]["used_percentage"] == 31.5, "no model yet: the group with windows"
 assert to_statusline({"model": {"id": "auto"}, "quota": quota}, 1000)["rate_limits"]["seven_day"]["used_percentage"] == 10.0
 print("ok 3")
+
+import agy_hook as h
+with tempfile.TemporaryDirectory() as d:
+    settings = os.path.join(d, "s/settings.json")
+    calls = []
+    h.subprocess.run = lambda args, **k: calls.append(args) or type("R", (), {"returncode": 0, "stderr": ""})()
+    h.in_container = lambda: False
+    h.setup("/p", settings)
+    assert calls == [["agy", "plugin", "install", "/p"]] and not os.path.exists(settings), "on the host: the plugin only"
+    os.makedirs(os.path.dirname(settings), exist_ok=True); open(settings, "w").write('{"model": "m"}')
+    h.in_container = lambda: True
+    h.setup("/p", settings)
+    assert json.load(open(settings)) == {"model": "m", "agentMode": "", "enableTerminalSandbox": False}, "in a container: no sandbox, the rest kept"
+    open(settings, "w").write('{"model": ')
+    h.setup("/p", settings)
+    assert open(settings).read() == '{"model": ', "a file being written is left alone"
+print("ok 4")
