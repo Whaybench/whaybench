@@ -96,25 +96,6 @@ pub fn close_plain(s: &Stub) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Data from before the name Briefsafe (0.10.4 and earlier), moved once to its names now: `projects/` (the host's
-/// stubs, or a Briefsafe's own store with a `project.json` each) and the document templates' `addons/project-docs/`.
-pub fn rename_old(d: &Data) {
-    use crate::paths::{exists, list_dir, read_text, rename};
-    let (old, new) = (d.root.join("projects"), d.root.join("briefsafes"));
-    if exists(&old) && !exists(&new) && rename(&old, &new).is_ok() {
-        for dir in list_dir(&new) {
-            let (from, to) = (dir.join("project.json"), dir.join("briefsafe.json"));
-            // Its documents' template originals were in the old add-on folder.
-            if let Ok(t) = read_text(&from) && write_atomic(&to, t.replace("/addons/project-docs/", "/addons/briefsafe-docs/")).is_ok() { let _ = crate::paths::remove_file(&from); }
-        }
-    }
-    let (old, new) = (d.root.join("addons/project-docs"), d.root.join("addons/briefsafe-docs"));
-    if exists(&old) && !exists(&new) && rename(&old, &new).is_ok() {
-        let marker = d.root.join("addons/installed.json");
-        if let Ok(t) = read_text(&marker) { let _ = write_atomic(&marker, t.replace("\"project-docs/", "\"briefsafe-docs/")); }
-    }
-}
-
 fn stub_path(host: &Data, id: &str) -> PathBuf { host.root.join("briefsafes").join(format!("{id}.json")) }
 
 pub fn write_stub(host: &Data, s: &Stub) -> std::io::Result<()> {
@@ -133,7 +114,7 @@ pub fn write_marker_as(stored: &Data, id: &str, made: &str) -> std::io::Result<(
 
 pub fn remove_stub(host: &Data, id: &str) { let _ = fs::remove_file(stub_path(host, id)); }
 
-/// The host's stubs, by id. A folder beside them (a project of a build before 0.10.5) is not one.
+/// The host's stubs, by id. A folder beside them is not one.
 pub fn stubs(host: &Data) -> Vec<Stub> {
     // Read many times a second (the window's request loop, the panels): the files are read again only when the
     // folder's names or time changed (a stub is written by rename; two changes can fall in one tick of the clock).
@@ -358,27 +339,6 @@ mod tests {
         // A link named like a record is no record.
         std::os::unix::fs::symlink(host.root.join("sessions/s1.json"), stub.root().root.join("sessions/p2.json")).unwrap();
         assert_eq!(roots.briefsafe_of("p2"), None);
-    }
-
-    #[test]
-    fn data_from_before_the_name_briefsafe_is_moved_once() {
-        let d = Data::new(base("old"));
-        let put = |p: &str, t: &str| { let p = d.root.join(p); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(p, t).unwrap(); };
-        put("projects/up.json", r#"{"id":"up"}"#);
-        put("projects/up/project.json", r#"{"docs":[{"original":"/d/addons/project-docs/wbs/WBS.md"}]}"#);
-        put("addons/project-docs/wbs/WBS.md", "# WBS\n");
-        put("addons/installed.json", r#"["project-docs/wbs","themes/a"]"#);
-        rename_old(&d);
-        let read = |p: &str| fs::read_to_string(d.root.join(p)).unwrap_or_default();
-        assert_eq!(read("briefsafes/up.json"), r#"{"id":"up"}"#);
-        assert_eq!(read("briefsafes/up/briefsafe.json"), r#"{"docs":[{"original":"/d/addons/briefsafe-docs/wbs/WBS.md"}]}"#);
-        assert!(!d.root.join("projects").exists() && !d.root.join("briefsafes/up/project.json").exists());
-        assert_eq!((read("addons/briefsafe-docs/wbs/WBS.md").as_str(), read("addons/installed.json").as_str()), ("# WBS\n", r#"["briefsafe-docs/wbs","themes/a"]"#));
-        // Once: a later `projects/` (made by an old build) is left alone.
-        put("projects/late.json", "{}");
-        rename_old(&d);
-        assert!(d.root.join("projects/late.json").exists() && !d.root.join("briefsafes/late.json").exists());
-        let _ = fs::remove_dir_all(&d.root);
     }
 
     #[test]

@@ -228,7 +228,6 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
                 return Err(e.to_string());
             }
             wb_core::container::tidy(&st2, isolated);
-            wb_core::roots::rename_old(&st2.root());
             // A Briefsafe from before this reached a worktree, or made a repository since. Not done: it opens all the same.
             if let Err(e) = wb_store::briefsafes::exclude_from_git(&st2.folder) { eprintln!("not kept out of git: {e}"); }
             Ok(())
@@ -379,10 +378,7 @@ fn session_line(st: &Store, session: &str, result: &str, bid: &str, work: &str) 
 fn main() {
     paths::private_files();
     let Some(root) = paths::resolve(None, |k| std::env::var(k).ok()) else { eprintln!("error: no data directory"); std::process::exit(1) };
-    let data = Data::new(root);
-    // Not inside a Briefsafe: its own data is moved when it is opened, by the host.
-    if !wb_core::roots::is_briefsafe_root(&data) { wb_core::roots::rename_old(&data); }
-    let st = Store::new(data);
+    let st = Store::new(Data::new(root));
     match run(std::env::args().skip(1).collect(), &st) {
         Ok(code) => std::process::exit(code),
         Err(e) => { eprintln!("error: {e}"); std::process::exit(1); }

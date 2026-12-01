@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+- The one-time move of data from before the name Briefsafe (`projects/`, `addons/project-docs/`): the previous
+  release made it.
+
 ## [0.10.5] - 2026-12-01
 
 ### Changed
