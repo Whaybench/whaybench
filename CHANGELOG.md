@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Answer panel: a question card taller than its room shows its scrollbar all the time, not only while the
+  pointer moves.
+
 ### Removed
 - The one-time move of data from before the name Briefsafe (`projects/`, `addons/project-docs/`): the previous
   release made it.

@@ -306,6 +306,8 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     // short the panel is.
     let card_room = gtk::ScrolledWindow::new();
     card_room.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    // A bar that stays: the overlay one shows only while the pointer moves, so a long card did not look scrollable.
+    card_room.set_overlay_scrolling(false);
     card_room.set_child(Some(&card));
     card_room.set_visible(false);
     let split = gtk::Paned::new(gtk::Orientation::Vertical);
