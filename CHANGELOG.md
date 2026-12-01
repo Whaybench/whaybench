@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - Answer panel: a question card taller than its room shows its scrollbar all the time, not only while the
   pointer moves.
+- Answer panel: a long choice on a question card wraps in a narrow panel rather than being cut at the right edge.
 
 ### Removed
 - The one-time move of data from before the name Briefsafe (`projects/`, `addons/project-docs/`): the previous

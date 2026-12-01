@@ -122,6 +122,17 @@ fn saved(d: &Data, r: wb_core::map::Result<()>) -> bool {
     r.map_err(|e| status::say(d, &wb_core::i18n::f("ask-not-saved", &[("a1", e.to_string())]), 8)).is_ok()
 }
 
+/// A label that wraps, so the card can be narrower than its longest line rather than cut at the panel's right edge.
+fn wrapping(text: &str) -> gtk::Label {
+    let l = gtk::Label::new(Some(text));
+    l.set_xalign(0.0);
+    l.set_wrap(true);
+    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    l
+}
+
+fn button(text: &str) -> gtk::Button { let b = gtk::Button::new(); b.set_child(Some(&wrapping(text))); b }
+
 /// Fills the card with an agent's question or permission ask (wb_core::ask); a press answers it and hides the card.
 fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     while let Some(c) = outer.first_child() { outer.remove(&c); }
@@ -135,6 +146,8 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     let head = gtk::Label::new(Some(&if question { wb_core::i18n::f("ask-question", &[("a1", name)]) }
         else { wb_core::i18n::f("ask-permission", &[("a1", name), ("a2", ask["tool"].as_str().unwrap_or("").to_string())]) }));
     head.set_xalign(0.0);
+    head.set_wrap(true);
+    head.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     head.add_css_class("heading");
     card.append(&head);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -156,7 +169,8 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
             let mut options: Vec<(gtk::CheckButton, String)> = Vec::new();
             for o in q["options"].as_array().into_iter().flatten() {
                 let label = o["label"].as_str().unwrap_or("").to_string();
-                let b = gtk::CheckButton::with_label(&label);
+                let b = gtk::CheckButton::new();
+                b.set_child(Some(&wrapping(&label)));
                 if let Some(t) = o["description"].as_str() { b.set_tooltip_text(Some(t)); }
                 if q["multiSelect"] != true && let Some((first, _)) = options.first() { b.set_group(Some(first)); }
                 card.append(&b);
@@ -167,7 +181,7 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
             card.append(&other);
             asked.push((text, options, other));
         }
-        let send = gtk::Button::with_label(wb_core::i18n::t("ask-send"));
+        let send = button(wb_core::i18n::t("ask-send"));
         {
             let (d, sid, id, done) = (d.clone(), sid.clone(), id.clone(), done.clone());
             send.connect_clicked(move |_| {
@@ -220,14 +234,14 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
         scroll.set_child(Some(&l));
         card.append(&scroll);
         for (key, decision) in [("ask-allow", "allow"), ("ask-deny", "deny")] {
-            let b = gtk::Button::with_label(wb_core::i18n::t(key));
+            let b = button(wb_core::i18n::t(key));
             let (d, id, done) = (d.clone(), id.clone(), done.clone());
             b.connect_clicked(move |_| { if saved(&d, wb_core::ask::answer_in(&d, &id, decision, &json!({}))) { done(); } });
             buttons.append(&b);
         }
     }
     // A held-back question has no terminal ask to fall back on: it is only closed.
-    let last = gtk::Button::with_label(wb_core::i18n::t(if by_prompt { "ask-close" } else { "ask-terminal" }));
+    let last = button(wb_core::i18n::t(if by_prompt { "ask-close" } else { "ask-terminal" }));
     last.add_css_class("flat");
     {
         let d = d.clone();
