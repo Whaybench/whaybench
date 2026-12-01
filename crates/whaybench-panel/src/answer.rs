@@ -131,7 +131,13 @@ fn wrapping(text: &str) -> gtk::Label {
     l
 }
 
-fn button(text: &str) -> gtk::Button { let b = gtk::Button::new(); b.set_child(Some(&wrapping(text))); b }
+/// A button with a wrapping label; its name for a screen reader is set as with_label did.
+fn button(text: &str) -> gtk::Button {
+    let b = gtk::Button::new();
+    b.set_child(Some(&wrapping(text)));
+    b.update_property(&[gtk::accessible::Property::Label(text)]);
+    b
+}
 
 /// Fills the card with an agent's question or permission ask (wb_core::ask); a press answers it and hides the card.
 fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
@@ -143,11 +149,8 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     let sid = ask["session"].as_str().unwrap_or("").to_string();
     let name = cut(&sessions::session_name(d, &sid), 24);
     let question = ask["kind"] == "question";
-    let head = gtk::Label::new(Some(&if question { wb_core::i18n::f("ask-question", &[("a1", name)]) }
-        else { wb_core::i18n::f("ask-permission", &[("a1", name), ("a2", ask["tool"].as_str().unwrap_or("").to_string())]) }));
-    head.set_xalign(0.0);
-    head.set_wrap(true);
-    head.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    let head = wrapping(&if question { wb_core::i18n::f("ask-question", &[("a1", name)]) }
+        else { wb_core::i18n::f("ask-permission", &[("a1", name), ("a2", ask["tool"].as_str().unwrap_or("").to_string())]) });
     head.add_css_class("heading");
     card.append(&head);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -161,16 +164,14 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
         let mut asked: Vec<(String, Vec<(gtk::CheckButton, String)>, gtk::Entry)> = Vec::new();
         for q in ask["input"]["questions"].as_array().into_iter().flatten() {
             let text = q["question"].as_str().unwrap_or("").to_string();
-            if let Some(h) = q["header"].as_str() { let l = gtk::Label::new(Some(h)); l.set_xalign(0.0); l.add_css_class("dim"); l.add_css_class("small"); card.append(&l); }
-            let l = gtk::Label::new(Some(&text));
-            l.set_xalign(0.0);
-            l.set_wrap(true);
-            card.append(&l);
+            if let Some(h) = q["header"].as_str() { let l = wrapping(h); l.add_css_class("dim"); l.add_css_class("small"); card.append(&l); }
+            card.append(&wrapping(&text));
             let mut options: Vec<(gtk::CheckButton, String)> = Vec::new();
             for o in q["options"].as_array().into_iter().flatten() {
                 let label = o["label"].as_str().unwrap_or("").to_string();
                 let b = gtk::CheckButton::new();
                 b.set_child(Some(&wrapping(&label)));
+                b.update_property(&[gtk::accessible::Property::Label(&label)]);
                 if let Some(t) = o["description"].as_str() { b.set_tooltip_text(Some(t)); }
                 if q["multiSelect"] != true && let Some((first, _)) = options.first() { b.set_group(Some(first)); }
                 card.append(&b);
@@ -438,7 +439,9 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                 Some(a) => {
                     fill_card(&card, &d, a);
                     // The whole card up to 260 px at first; the divider moves it, the answer keeps its 80 px.
-                    let (_, natural, _, _) = card.measure(gtk::Orientation::Vertical, split.width().max(1));
+                    // Before the window is shown its width is 0; -1 measures at the card's natural width, not its narrowest.
+                    let w = split.width();
+                    let (_, natural, _, _) = card.measure(gtk::Orientation::Vertical, if w > 0 { w } else { -1 });
                     card_room.set_visible(true);
                     grip.set_visible(true);
                     split.set_position(natural.min(260));
