@@ -171,7 +171,8 @@ exception is yours to choose: a map style that needs more than the map holds has
 
 ## Contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/Whaybench/whaybench/issues). For code, see
+Bug reports and ideas are welcome in [Issues](https://github.com/Whaybench/whaybench/issues), or by email at
+[support@dataocyan.com](mailto:support@dataocyan.com). For code, see
 [Development](docs/development.md) and [AGENTS.md](AGENTS.md).
 
 ## Support

@@ -62,6 +62,27 @@ impl Maker {
     }
 }
 
+/// Where people write to with a question or a problem.
+const CONTACT: &str = "support@dataocyan.com";
+
+/// A new mail to CONTACT with the version and system filled in, nothing of the person's: in the mail service the
+/// panel's Firefox is set to use (a web one: action 2), else in Gmail's page. Firefox asks otherwise, and the system's
+/// mail app would come back to Firefox, as Whaybench sends what the apps inside open to its panel.
+fn contact(d: &Data) {
+    let v = env!("CARGO_PKG_VERSION").to_string();
+    let os = std::fs::read_to_string("/etc/os-release").ok()
+        .and_then(|t| t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|n| n.trim_matches('"').to_string())))
+        .unwrap_or_else(|| "Linux".into());
+    let os = if wb_core::input::wsl() { format!("{os} · WSL") } else { os };
+    let esc = |s: &str| glib::Uri::escape_string(s, None, false).to_string();
+    let mail = format!("mailto:{CONTACT}?subject={}&body={}", esc(&wb_core::i18n::f("contact-subject", &[("v", v.clone())])),
+        esc(&wb_core::i18n::f("contact-body", &[("v", v), ("os", os)])));
+    let handlers = std::fs::read_to_string(view::profile(d).join("handlers.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let set = handlers.is_some_and(|h| h["schemes"]["mailto"]["action"] == 2);
+    let target = if set { mail } else { format!("https://mail.google.com/mail/?extsrc=mailto&url={}", esc(&mail)) };
+    let _ = view::open_in_firefox(d, &target, None);
+}
+
 /// Where people can support the project; it opens in the view panel's browser.
 const SUPPORT: &str = "https://ko-fi.com/whaybench";
 /// How to use Whaybench: the README, in the view panel's browser.
@@ -98,6 +119,8 @@ fn whaybench_menu(d: &Data, k: &Maker) -> gio::Menu {
     let d6 = d.clone();
     let d7 = d.clone();
     k.add(&about, wb_core::i18n::t("user-guide"), move || { let _ = wb_core::view::open(&d7, GUIDE, None); });
+    let d8 = d.clone();
+    k.add(&about, wb_core::i18n::t("contact"), move || contact(&d8));
     k.add(&about, wb_core::i18n::t("support"), move || { let _ = wb_core::view::open(&d6, SUPPORT, None); });
     m.append_submenu(Some(wb_core::i18n::t("about")), &about);
     m

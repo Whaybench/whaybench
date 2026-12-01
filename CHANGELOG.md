@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Whaybench → About → Contact Whaybench: a new mail to support@dataocyan.com with the version and system filled in,
+  in the mail service the browser panel uses, else in Gmail. The address is in the README too.
+
 ### Fixed
 - An open menu (such as the answer panel's right-click menu) closes when Whaybench's window loses the focus; a press
   in another window of the desktop left it on the screen.

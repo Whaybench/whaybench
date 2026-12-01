@@ -103,6 +103,7 @@ Press one button to save its state, and go back to it when something goes wrong.
 - [About Whaybench: what it does, your data, FAQ](/README.md)
 - [Using Codex CLI](/docs/guide/agents-and-add-ons.md)
 - [Report a bug or suggest an idea](https://github.com/Whaybench/whaybench/issues)
+- [Contact by email](mailto:support@dataocyan.com)
 - [Contributing](/AGENTS.md)
 
 <sub>Whaybench is an independent project, not affiliated with or endorsed by Anthropic or OpenAI.

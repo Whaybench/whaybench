@@ -423,7 +423,7 @@ pub fn is_web(t: &str) -> bool { t.starts_with("http://") || t.starts_with("http
 
 /// The address Firefox gets for a file or address, at a page for a PDF.
 pub fn address(target: &str, page: Option<u32>) -> String {
-    let base = if is_web(target) { target.to_string() } else { format!("file://{target}") };
+    let base = if is_web(target) || target.starts_with("mailto:") { target.to_string() } else { format!("file://{target}") };
     match page { Some(p) if target.to_lowercase().ends_with(".pdf") => format!("{base}#page={p}"), _ => base }
 }
 
