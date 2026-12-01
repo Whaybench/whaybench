@@ -361,7 +361,7 @@ pub fn saved_nodes(nodes: &[Value]) -> Vec<Value> {
 /// session's. A node the file holds whole (a file from elsewhere, or one saved before nodes had numbers) is shown
 /// as the file has it; one named by a number the memory no longer has is skipped.
 pub fn view_file(data: &Path, path: &Path) -> Result<Value> {
-    // A file in a project's open place is read beneath it, its nodes from that project's memory.
+    // A file in a Briefsafe's open place is read beneath it, its nodes from that Briefsafe's memory.
     let (bytes, data) = match crate::beneath::split(path) {
         Some((root, rel)) => (crate::beneath::read(&root, &rel, crate::beneath::READ_LIMIT)?, root),
         None => (fs::read(path)?, data.to_path_buf()),
@@ -457,12 +457,12 @@ pub(crate) fn lock(data: &Path, sid: &str) -> Result<fs::File> {
     let file = locks.join(format!("{}.lock", safe_id(sid)?));
     let fd = |f: &fs::File| std::os::fd::AsRawFd::as_raw_fd(f);
     if let Some((root, rel)) = crate::beneath::split(&file) {
-        // A project's agents hold this lock too: waited for five seconds at most, never for good.
+        // A Briefsafe's agents hold this lock too: waited for five seconds at most, never for good.
         let lock = crate::beneath::open_lock(&root, &rel)?;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
         // SAFETY: flock on a file this function owns; released when the file closes.
         while unsafe { libc::flock(fd(&lock), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            if std::time::Instant::now() > until { return Err("the project's map is held by another program".into()); }
+            if std::time::Instant::now() > until { return Err("the Briefsafe's map is held by another program".into()); }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         return Ok(lock);

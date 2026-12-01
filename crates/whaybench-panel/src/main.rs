@@ -15,7 +15,7 @@ mod inputset;
 mod prefs;
 mod menu;
 mod notify;
-mod project;
+mod briefsafe;
 mod web;
 mod sessions;
 mod status;
@@ -42,7 +42,7 @@ fn main() -> glib::ExitCode {
         "map" if !imported_app.is_empty() => (imported_app.as_str(), wb_core::i18n::t("conversation-map")),
         "view" => (view_app.as_str(), view_title.as_str()),
         "menu" => ("dev.whaybench.menu", wb_core::i18n::t("menu")),
-        "project" => ("dev.whaybench.project", wb_core::i18n::t("project")),
+        "briefsafe" => ("dev.whaybench.briefsafe", wb_core::i18n::t("briefsafe")),
         "map" => ("dev.whaybench.map", wb_core::i18n::t("conversation-map")),
         "sessions" => ("dev.whaybench.sessions", wb_core::i18n::t("sessions")),
         "input" => ("dev.whaybench.input", wb_core::i18n::t("input")),
@@ -89,7 +89,7 @@ fn main() -> glib::ExitCode {
             "files" => files::build(&win, data),
             "notify" => notify::build(&win, data),
             "menu" => menu::build(&win, data),
-            "project" => project::build(&win, data),
+            "briefsafe" => briefsafe::build(&win, data),
             "theme" => themeset::build(&win, data),
             "mapstyle" => mapstyleset::build(&win, data),
             "prefs" => prefs::build(&win, data),

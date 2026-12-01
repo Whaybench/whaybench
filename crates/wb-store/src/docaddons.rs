@@ -1,5 +1,5 @@
-//! Project document add-ons (`addons/project-docs/<id>/`): a real document is the template. Everything becomes Markdown
-//! when it comes in, and from there on there is one way of working; the original stays beside it. A project starts
+//! Briefsafe document add-ons (`addons/briefsafe-docs/<id>/`): a real document is the template. Everything becomes Markdown
+//! when it comes in, and from there on there is one way of working; the original stays beside it. A Briefsafe starts
 //! without documents, and they are added one at a time.
 use std::{fs, path::{Path, PathBuf}, process::{Command, Stdio}};
 
@@ -17,15 +17,16 @@ use wb_core::addons::valid_id;
 fn ext(p: &Path) -> String { p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default() }
 fn convertible(p: &Path) -> bool { let e = ext(p); WORDS.contains(&e.as_str()) || SHEETS.contains(&e.as_str()) }
 
+// Through `paths`: a Briefsafe's templates are in its data, which its agents can change (no links, no pipes).
 fn files(dir: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    let mut v: Vec<PathBuf> = wb_core::paths::list_dir(dir).into_iter().filter(|p| wb_core::paths::is_file(p)).collect();
     v.sort();
     v
 }
 
 fn folders(data: &wb_core::paths::Data) -> Vec<(String, PathBuf)> {
-    let mut v: Vec<(String, PathBuf)> = fs::read_dir(data.root.join("addons/project-docs")).into_iter().flatten().flatten().filter(|e| e.path().is_dir())
-        .map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).filter(|(id, _)| valid_id(id)).collect();
+    let mut v: Vec<(String, PathBuf)> = wb_core::paths::list_dir(&data.root.join("addons/briefsafe-docs")).into_iter().filter(|p| wb_core::paths::meta(p).is_ok_and(|m| m.is_dir()))
+        .filter_map(|p| Some((p.file_name()?.to_string_lossy().to_string(), p))).filter(|(id, _)| valid_id(id)).collect();
     v.sort();
     v
 }
@@ -138,32 +139,32 @@ pub fn note_failure(original: &Path, why: &str) {
 }
 
 impl Store {
-    /// Puts a template in the project as one of its documents. From here on only the AI writes it.
+    /// Puts a template in the Briefsafe as one of its documents. From here on only the AI writes it.
     /// Adds a copy of the template and gives its id. A template can be added again (a change proposal per change):
     /// the copies after the first get a number, in the id and the name.
-    pub fn add_doc(&self, pid: &str, addon: &DocAddon) -> Res<String> {
-        let mut p = self.get_project(pid).ok_or("no project")?;
+    pub fn add_doc(&self, bid: &str, addon: &DocAddon) -> Res<String> {
+        let mut p = self.get_briefsafe(bid).ok_or("no Briefsafe")?;
         let n = (1..).find(|n| { let id = numbered(&addon.id, "-", *n); !arr(&p, "docs").iter().any(|d| s(d, "id") == id) }).unwrap_or(1);
         let (id, name) = (numbered(&addon.id, "-", n), numbered(&addon.name, " ", n));
-        let text = fs::read_to_string(&addon.md).map_err(|e| e.to_string())?;
+        let text = wb_core::paths::read_text(&addon.md).map_err(|e| e.to_string())?;
         // The template changes with the program and the document does not: which version this one started from.
         let mut doc = json!({"id": id, "addon": addon.id, "name": name, "template": crate::sha(&text), "version": env!("CARGO_PKG_VERSION")});
         if let Some(o) = &addon.original { doc["original"] = json!(o.to_string_lossy()); }
         let mut docs = arr(&p, "docs").to_vec();
         docs.push(doc);
         p["docs"] = json!(docs);
-        write_json(&self.pdir(pid).join("project.json"), &p)?;
-        self.commit_docs(pid, vec![json!({"doc": id, "what": wb_core::i18n::f("document-added", &[("a1", name)]), "text": text})], "", Some(json!({"system": "add-doc"})), "")?;
+        write_json(&self.bdir(bid).join("briefsafe.json"), &p)?;
+        self.commit_docs(bid, vec![json!({"doc": id, "what": wb_core::i18n::f("document-added", &[("a1", name)]), "text": text})], "", Some(json!({"system": "add-doc"})), "")?;
         Ok(id)
     }
 
     /// Takes a finished document out of the tabs. It stays whole, with its history; the panel lists it under its
     /// + menu.
-    pub fn archive_doc(&self, pid: &str, did: &str) -> Res<()> {
-        let mut p = self.get_project(pid).ok_or("no project")?;
+    pub fn archive_doc(&self, bid: &str, did: &str) -> Res<()> {
+        let mut p = self.get_briefsafe(bid).ok_or("no Briefsafe")?;
         let d = p["docs"].as_array_mut().and_then(|v| v.iter_mut().find(|d| s(d, "id") == did)).ok_or("no such document")?;
         d["archived"] = json!(true);
-        write_json(&self.pdir(pid).join("project.json"), &p)
+        write_json(&self.bdir(bid).join("briefsafe.json"), &p)
     }
 }
 
@@ -174,11 +175,27 @@ mod tests {
     use super::*;
     use crate::scratch;
     fn put(st: &Store, id: &str, file: &str, text: &str) -> PathBuf {
-        let dir = st.data.root.join("addons/project-docs").join(id);
+        let dir = st.data.root.join("addons/briefsafe-docs").join(id);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(file), text).unwrap();
         dir.join(file)
     }
+    #[test]
+    fn a_briefsafes_template_that_is_a_link_is_not_read() {
+        // Its open place: its agents can leave a link to a file of the person's in its templates.
+        let host = scratch("dl");
+        let st = Store::new(wb_core::paths::Data::new(host.data.root.join("cache/open/up")));
+        fs::write(host.data.root.join("secret.md"), "# secret\n").unwrap();
+        fs::create_dir_all(st.data.root.join("addons/briefsafe-docs/leak")).unwrap();
+        std::os::unix::fs::symlink(host.data.root.join("secret.md"), st.data.root.join("addons/briefsafe-docs/leak/L.md")).unwrap();
+        put(&st, "wbs", "WBS.md", "# WBS\n");
+        assert_eq!(list(&st.data).iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), vec!["wbs"]);
+        let leak = DocAddon { id: "leak".into(), name: "L".into(), md: st.data.root.join("addons/briefsafe-docs/leak/L.md"), original: None };
+        st.create_briefsafe("up", "Up", "", Vec::new()).unwrap();
+        assert!(st.add_doc("up", &leak).is_err(), "not read through the link");
+        let _ = fs::remove_dir_all(&host.data.root);
+    }
+
     #[test]
     fn a_folder_with_markdown_is_a_template_and_its_original_stays() {
         let st = scratch("da");
@@ -198,23 +215,23 @@ mod tests {
     #[test]
     fn adding_makes_one_document_and_records_it() {
         let st = scratch("db");
-        st.create_project("p", "Test", "", "", Vec::new(), false).unwrap();
-        assert!(arr(&st.get_project("p").unwrap(), "docs").is_empty(), "a project starts with no documents");
+        st.create_briefsafe("p", "Test", "", Vec::new()).unwrap();
+        assert!(arr(&st.get_briefsafe("p").unwrap(), "docs").is_empty(), "a Briefsafe starts with no documents");
         put(&st, "wbs", "WBS.md", "# WBS\n\n## 1. Scope\n");
         let a = list(&st.data).remove(0);
         st.add_doc("p", &a).unwrap();
-        let p = st.get_project("p").unwrap();
+        let p = st.get_briefsafe("p").unwrap();
         assert_eq!(arr(&p, "docs").len(), 1);
         assert_eq!(s(&arr(&p, "docs")[0], "name"), "WBS");
         assert!(st.document("p", "wbs").contains("## 1. Scope"));
-        let p0 = st.get_project("p").unwrap();
+        let p0 = st.get_briefsafe("p").unwrap();
         assert_eq!(s(&arr(&p0, "docs")[0], "template"), crate::sha("# WBS\n\n## 1. Scope\n"), "the template version it started from");
         assert_eq!(st.add_doc("p", &a).unwrap(), "wbs-2", "added again, with a number");
-        let p2 = st.get_project("p").unwrap();
+        let p2 = st.get_briefsafe("p").unwrap();
         assert_eq!(s(&arr(&p2, "docs")[1], "name"), "WBS 2");
         assert!(st.document("p", "wbs-2").contains("## 1. Scope"));
         st.archive_doc("p", "wbs-2").unwrap();
-        let p3 = st.get_project("p").unwrap();
+        let p3 = st.get_briefsafe("p").unwrap();
         assert_eq!(arr(&p3, "docs")[1]["archived"], true);
         assert!(st.document("p", "wbs-2").contains("## 1. Scope"), "an archived document stays whole");
         assert!(st.archive_doc("p", "nope").is_err());

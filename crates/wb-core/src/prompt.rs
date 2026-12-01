@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(asked("<agent-message> unclosed").as_deref(), Some("<agent-message> unclosed"));
         assert_eq!(label("What does <pasted_content> mean?"), "What does <pasted_content> mean?");
         assert_eq!(label("[Bug] Why does saving fail?"), "[Bug] Why does saving fail?");
-        assert_eq!(label("[Project work 3] First run"), "[Project work 3]");
+        assert_eq!(label("[Briefsafe work 3] First run"), "[Briefsafe work 3]");
         assert_eq!(label("<task-notification><task-id>x</task-id></task-notification>"), crate::i18n::t("prompt-task-bare"));
     }
 }

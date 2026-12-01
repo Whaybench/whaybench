@@ -1,14 +1,14 @@
-//! The project store. Only the AI writes, through `whaybench-project`; panels read,
-//! request and decide. One file per part of a project:
+//! The Briefsafe store. Only the AI writes, through `whaybench-briefsafe`; panels read,
+//! request and decide. One file per part of a Briefsafe:
 //!
 //! ```text
-//! projects/<pid>/project.json             name, desc, parent, docs [{id, addon, name, original}], paths,
-//!                                         folder, subvolume, kind "briefsafe" (the project folder, spec 3.22)
-//! projects/<pid>/docs/<doc>/document.md   the document; headings carry their numbers
-//! projects/<pid>/docs/<doc>/meta.json     {sha, sections: {heading path: last change ms}}
-//! projects/<pid>/work/<session>/...       a session's working copies
-//! projects/<pid>/events/*.json            change records, kept within limits
-//! projects/<pid>/map.json, queue/<id>.json
+//! briefsafes/<bid>/briefsafe.json             name, desc, docs [{id, addon, name, original}], paths,
+//!                                         folder, subvolume, kind "briefsafe" (the Briefsafe folder, spec 3.22)
+//! briefsafes/<bid>/docs/<doc>/document.md   the document; headings carry their numbers
+//! briefsafes/<bid>/docs/<doc>/meta.json     {sha, sections: {heading path: last change ms}}
+//! briefsafes/<bid>/work/<session>/...       a session's working copies
+//! briefsafes/<bid>/events/*.json            change records, kept within limits
+//! briefsafes/<bid>/map.json, queue/<id>.json
 //! ```
 pub mod docaddons;
 pub mod documents;
@@ -16,7 +16,7 @@ pub mod folder;
 pub mod history;
 pub mod items;
 pub mod markdown;
-pub mod projects;
+pub mod briefsafes;
 pub mod queue;
 
 use std::{
@@ -35,18 +35,18 @@ pub type Res<T> = Result<T, String>;
 pub struct Store { pub data: Data, pub root: PathBuf }
 
 impl Store {
-    pub fn new(data: Data) -> Self { let root = data.root.join("projects"); Store { data, root } }
-    pub fn pdir(&self, pid: &str) -> PathBuf { self.root.join(part(pid)) }
-    pub fn get_project(&self, pid: &str) -> Option<Value> { read(&self.pdir(pid).join("project.json")) }
-    pub fn list_projects(&self) -> Vec<Value> {
-        // Through `paths`: a Briefsafe project's store is in its data, which its agents can change (no links, no pipes).
-        let mut names: Vec<PathBuf> = wb_core::paths::list_dir(&self.root).into_iter().map(|p| p.join("project.json")).collect();
+    pub fn new(data: Data) -> Self { let root = data.root.join("briefsafes"); Store { data, root } }
+    pub fn bdir(&self, bid: &str) -> PathBuf { self.root.join(part(bid)) }
+    pub fn get_briefsafe(&self, bid: &str) -> Option<Value> { read(&self.bdir(bid).join("briefsafe.json")) }
+    pub fn list_briefsafes(&self) -> Vec<Value> {
+        // Through `paths`: a Briefsafe's store is in its data, which its agents can change (no links, no pipes).
+        let mut names: Vec<PathBuf> = wb_core::paths::list_dir(&self.root).into_iter().map(|p| p.join("briefsafe.json")).collect();
         names.sort();
         names.iter().filter_map(|p| read(p)).collect()
     }
 }
 
-/// An id as one plain name in a path. Ids come from project data too (a Briefsafe project's is its agents' to write):
+/// An id as one plain name in a path. Ids come from Briefsafe data too (a Briefsafe's is its agents' to write):
 /// an absolute one or one with `/` or `..` would lead out of the store, so it names nothing there.
 pub(crate) fn part(id: &str) -> &str {
     if id.is_empty() || id == "." || id == ".." || id.contains(['/', '\0']) { "_not-a-name_" } else { id }

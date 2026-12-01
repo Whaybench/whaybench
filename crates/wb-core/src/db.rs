@@ -66,7 +66,7 @@ pub fn open(data: &Path) -> Result<Connection> {
             // in the last moments and not yet moved into the file may be missing, and writes are refused.
             Err(e) if e.downcast_ref::<rusqlite::Error>().is_some_and(|e| e.sqlite_error_code() == Some(rusqlite::ErrorCode::CannotOpen)) => {
                 let path = data.join("memory").join("memory.db");
-                // Not for a project's database: the host does not read one past its checks.
+                // Not for a Briefsafe's database: the host does not read one past its checks.
                 if !path.exists() || crate::beneath::split(&path).is_some() { return Err(e); }
                 // A URI: the characters it gives a meaning to are escaped in the path.
                 let escaped = path.display().to_string().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
@@ -79,7 +79,7 @@ pub fn open(data: &Path) -> Result<Connection> {
 }
 
 /// The schema of a data root's memory file when it is newer than this program knows (spec 3.22): read from the
-/// file's header beneath the root (a project's), without opening it. None: none, unreadable, or one this program reads.
+/// file's header beneath the root (a Briefsafe's), without opening it. None: none, unreadable, or one this program reads.
 pub fn newer_schema(root: &Path) -> Option<i64> {
     use std::io::Read;
     let mut head = [0u8; 64];
@@ -92,18 +92,18 @@ pub fn newer_schema(root: &Path) -> Option<i64> {
 
 fn open_once(data: &Path) -> Result<Connection> {
     let dir = data.join("memory");
-    // A project's database is its agents' to change: never one reached through a link they left (spec 3.22).
+    // A Briefsafe's database is its agents' to change: never one reached through a link they left (spec 3.22).
     if crate::beneath::split(&dir).is_some() {
         for p in [dir.clone(), dir.join("memory.db"), dir.join("memory.db-wal"), dir.join("memory.db-shm")] {
             if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) { return Err(format!("{} is a link", p.display()).into()); }
         }
     }
-    // In a project: opened where it rests (the host's own link followed by hand), and SQLite refuses a link on the
+    // In a Briefsafe: opened where it rests (the host's own link followed by hand), and SQLite refuses a link on the
     // way there, should one be put in place after the look above.
     let (dir, flags) = match crate::beneath::split(&dir) {
         Some((root, rel)) => {
             crate::beneath::mkdir(&root, &rel)?;
-            // The root's real place, links on the way to it resolved (the host's own link to the project, a `~/work`
+            // The root's real place, links on the way to it resolved (the host's own link to the Briefsafe, a `~/work`
             // that is a link; in the container it is a plain folder): no link is left for SQLite to refuse there.
             (std::fs::canonicalize(&root)?.join(rel), rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)
         }

@@ -12,7 +12,7 @@ mod awake;
 mod browsers;
 mod chrome;
 mod notify;
-mod project_display;
+mod briefsafe_display;
 mod clipboard;
 mod start;
 mod state;
@@ -31,8 +31,8 @@ whaybench record [--data-dir DIR] SESSION|- touch|state|alive|off|answer|moved|c
 whaybench hook [--data-dir DIR] claude|ID < EVENT.json    run by the agent's hooks
 whaybench mcp [--data-dir DIR]    the conversation map tool over MCP (stdio), for an agent in a Whaybench tab
 whaybench statusline [--data-dir DIR] < STATUS.json    a Claude Code status line: context and plan usage, kept for the notifications panel
-whaybench token set | check | clear    the long-lived Claude Code token (`claude setup-token`, read from standard input) that Briefsafe projects' agents sign in with, kept in the keyring
-whaybench ctl [--data-dir DIR] session new [--agent ID] [--project ID] [MAP-FROM] | show ID | type ID TEXT | wait ID [SECONDS] | end ID | list (in a project: its conversations)
+whaybench token set | check | clear    the long-lived Claude Code token (`claude setup-token`, read from standard input) that Briefsafes' agents sign in with, kept in the keyring
+whaybench ctl [--data-dir DIR] session new [--agent ID] [--briefsafe ID] [MAP-FROM] | show ID | type ID TEXT | wait ID [SECONDS] | end ID | list (in a Briefsafe: its conversations)
 whaybench ctl [--data-dir DIR] quit
 whaybench ctl [--data-dir DIR] shot --out FILE.png [--panel N]    N: panel number, default the whole surface
 whaybench ctl [--data-dir DIR] theme NAME    default or a theme in addons/themes of the data directory
@@ -68,7 +68,7 @@ fn parse_args(mut args: Vec<String>) -> Result<Args, String> {
     Ok(out)
 }
 
-/// `whaybench token`: the Claude Code token for project containers. It is never printed.
+/// `whaybench token`: the Claude Code token for Briefsafe containers. It is never printed.
 fn token(words: &[String]) -> Result<(), String> {
     use wb_core::secret::{self, CLAUDE_TOKEN};
     match words.first().map(String::as_str) {
@@ -113,9 +113,9 @@ fn main() {
             Some("statusline") => agent::statusline(&data),
             Some("mcp") => mcp::serve(&data),
             Some("token") => token(&rest[1..]),
-            // The start's own clean-up, for a project's data: run in the project, by `whaybench-project open`.
-            // An add-on agent's settings folder in this data folder, as `VAR=FOLDER`: a project's tab asks for it
-            // inside the project's container, so it is made there, by the person the agents work as.
+            // The start's own clean-up, for a Briefsafe's data: run in the Briefsafe, by `whaybench-briefsafe open`.
+            // An add-on agent's settings folder in this data folder, as `VAR=FOLDER`: a Briefsafe's tab asks for it
+            // inside the Briefsafe's container, so it is made there, by the person the agents work as.
             Some("agent-home") => (|| {
                 let id = rest.get(1).ok_or("agent-home needs an agent id")?;
                 let exe = paths::own_exe().map_err(|e| e.to_string())?;
@@ -140,8 +140,9 @@ fn run(data: paths::Data, apps: Vec<String>, no_session: bool) -> Result<(), Str
     std::fs::create_dir_all(data.cache()).map_err(|e| format!("cannot use {}: {e}", data.root.display()))?;
     wb_core::paths::make_private(&data.root);
     let _ = std::fs::create_dir_all(data.maps());
+    wb_core::roots::rename_old(&data);
     // An agent's sandbox can let it write in a folder only if the folder is there (addons/agents/codex/config.toml).
-    for dir in ["view", "show", "projects", "node-files", "ask", "cache/subagents"] { let _ = std::fs::create_dir_all(data.root.join(dir)); }
+    for dir in ["view", "show", "briefsafes", "node-files", "ask", "cache/subagents"] { let _ = std::fs::create_dir_all(data.root.join(dir)); }
     wb_core::view::move_browser_data(&data);
     // Conversations, answers and the view panel's sign-ins are in here: only this account may read it.
     {
@@ -159,14 +160,14 @@ fn run(data: paths::Data, apps: Vec<String>, no_session: bool) -> Result<(), Str
     record::open(&data, "whaybench", &run_id, if std::env::var_os(ENV_AGAIN).is_some() { "again" } else { "first" });
     record::install_panic_hook();
     replace_running(&data);
-    // Marks of views that showed a project's page: no view is on screen yet (each sets its own again when it shows one).
+    // Marks of views that showed a Briefsafe's page: no view is on screen yet (each sets its own again when it shows one).
     for f in wb_core::paths::list_dir(&data.cache()) { if f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("view-protected-")) { let _ = std::fs::remove_file(f); } }
     if wb_core::update::install_ready(&data) { start_again(&data, std::env::args().skip(1).collect()); }
     wb_core::sessions::save_lost_maps(&data);
     wb_core::sessions::prune(&data);
     wb_core::sessions::schedules::tidy(&data.root);
     wb_core::map::empty_old_trash(&data.root);
-    // Briefsafe projects left open or running by a crash are put back in step (spec 3.22).
+    // Briefsafes left open or running by a crash are put back in step (spec 3.22).
     wb_core::container::reconcile(&data);
 
     let again = std::env::args().skip(1).collect::<Vec<_>>();
@@ -256,7 +257,7 @@ fn serve(data: &paths::Data, run_id: &str, apps: Vec<String>, no_session: bool) 
         start::spawn_app(app, &state.socket_name, data, run_id);
     }
     if !no_session {
-        for panel in ["menu", "status", "map", "sessions", "files", "answer", "input", "project", "notify"] {
+        for panel in ["menu", "status", "map", "sessions", "files", "answer", "input", "briefsafe", "notify"] {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("whaybench-panel");
             let _ = start::spawn_panel(&format!("exec '{}' {panel}", exe.display()), &state.socket_name, data, run_id);
         }

@@ -43,7 +43,7 @@ struct Relay {
     running: bool,
     started: Instant,
     started_at: std::time::SystemTime,
-    /// The agent's first hook of this run has come (looked at for a project's Claude Code).
+    /// The agent's first hook of this run has come (looked at for a Briefsafe's Claude Code).
     hooked: bool,
     /// When text was last typed in from outside (ms), until its turn is seen.
     typed_at: Option<i64>,
@@ -112,45 +112,45 @@ impl Relay {
         let _ = fs::create_dir_all(&work);
         let earlier = self.session.as_deref().and_then(|s| sessions::record_of(&self.data, s)).and_then(|r| r.get("cwd").and_then(|c| c.as_str()).map(String::from));
         let cwd = earlier.filter(|c| std::path::Path::new(c).is_dir()).unwrap_or_else(|| work.to_string_lossy().to_string());
-        // A Briefsafe project's conversation (by its record, else by its folder) runs in the project's folder and only
-        // in its container (spec 3.22): a record cannot send it elsewhere, and no project conversation falls to the host.
-        // A tab already a project's (asked for as one, or started in one before) stays it: closed, it does not open.
-        let noted = sessions::tab_project(&self.data, &self.tab);
-        let project = match &noted {
+        // A Briefsafe's conversation (by its record, else by its folder) runs in the Briefsafe's folder and only
+        // in its container (spec 3.22): a record cannot send it elsewhere, and no Briefsafe conversation falls to the host.
+        // A tab already a Briefsafe's (asked for as one, or started in one before) stays it: closed, it does not open.
+        let noted = sessions::tab_briefsafe(&self.data, &self.tab);
+        let briefsafe = match &noted {
             Some(id) => Some(wb_core::roots::stubs(&self.data).into_iter().find(|st| &st.id == id).filter(|st| st.open() && !wb_core::container::closing(st))
-                .ok_or_else(|| wb_core::i18n::t("briefsafe-project-closed").to_string())?),
-            None => self.session.as_deref().and_then(|s| wb_core::roots::Roots::new(self.data.clone()).project_of(s))
+                .ok_or_else(|| wb_core::i18n::t("briefsafe-closed").to_string())?),
+            None => self.session.as_deref().and_then(|s| wb_core::roots::Roots::new(self.data.clone()).briefsafe_of(s))
                 .and_then(|id| wb_core::roots::stubs(&self.data).into_iter().find(|st| st.id == id))
-                // A folder of a closed project is no place for a host conversation, nor is it that project's.
-                .or_else(|| wb_core::roots::project_root_of(&self.data, std::path::Path::new(&cwd)).filter(wb_core::roots::Stub::open)),
+                // A folder of a closed Briefsafe is no place for a host conversation, nor is it that Briefsafe's.
+                .or_else(|| wb_core::roots::briefsafe_root_of(&self.data, std::path::Path::new(&cwd)).filter(wb_core::roots::Stub::open)),
         };
-        let cwd = if project.is_none() && wb_core::roots::project_root_of(&self.data, std::path::Path::new(&cwd)).is_some() { home.clone() } else { cwd };
-        let cwd = match &project {
-            Some(p) if wb_core::roots::project_root_of(&self.data, std::path::Path::new(&cwd)).is_none_or(|at| at.id != p.id) => p.folder.to_string_lossy().to_string(),
+        let cwd = if briefsafe.is_none() && wb_core::roots::briefsafe_root_of(&self.data, std::path::Path::new(&cwd)).is_some() { home.clone() } else { cwd };
+        let cwd = match &briefsafe {
+            Some(p) if wb_core::roots::briefsafe_root_of(&self.data, std::path::Path::new(&cwd)).is_none_or(|at| at.id != p.id) => p.folder.to_string_lossy().to_string(),
             _ => cwd,
         };
-        let place = match &project {
+        let place = match &briefsafe {
             None => wb_core::container::Place::Host,
             Some(p) => {
                 let own = paths::own_exe().map_err(|e| e.to_string())?;
-                // As the project was opened: in its container, then never on the host.
-                // (A project opened before this was noted: its running container says so.)
+                // As the Briefsafe was opened: in its container, then never on the host.
+                // (A Briefsafe opened before this was noted: its running container says so.)
                 let isolated = wb_core::container::opened_isolated(p) || (wb_core::container::podman_found() && wb_core::container::running(p));
                 wb_core::container::place_for(Some(p), isolated, p.open(), isolated && wb_core::container::running(p),
-                    || wb_core::container::life(p, || if p.open() { wb_core::container::start(p, &wb_core::container::programs(&own)) } else { Err(wb_core::i18n::t("briefsafe-project-closed").to_string()) }))
+                    || wb_core::container::life(p, || if p.open() { wb_core::container::start(p, &wb_core::container::programs(&own)) } else { Err(wb_core::i18n::t("briefsafe-closed").to_string()) }))
             }
         };
         if let wb_core::container::Place::Refused(why) = &place { return Err(why.clone()); }
-        // A project's conversation keeps its data in the project's place (the same path in its container), and finds the
+        // A Briefsafe's conversation keeps its data in the Briefsafe's place (the same path in its container), and finds the
         // add-ons where the container mounts the host's.
         let in_container = matches!(place, wb_core::container::Place::Container);
         let addon_dir = agent.as_ref().map(|a| if in_container { std::path::Path::new(wb_core::agents::ADDONS_IN_CONTAINER).join(&a.id) } else { a.folder().to_path_buf() });
         if let (Some(a), Some(addon)) = (&agent, &addon_dir) {
-            let data = project.as_ref().map_or_else(|| self.data.root.clone(), |p| p.open_at.clone());
+            let data = briefsafe.as_ref().map_or_else(|| self.data.root.clone(), |p| p.open_at.clone());
             args = a.fill_args(args, &paths::own_exe().map_err(|e| e.to_string())?.with_file_name("whaybench"), &data, addon).map_err(|e| e.to_string())?;
         }
-        // Which root this tab's sessions are looked for in: a project's records count only for its own tabs.
-        if !sessions::set_tab_project(&self.data, &self.tab, project.as_ref().map(|p| p.id.as_str())) { return Err(wb_core::i18n::t("briefsafe-project-closed").to_string()); }
+        // Which root this tab's sessions are looked for in: a Briefsafe's records count only for its own tabs.
+        if !sessions::set_tab_briefsafe(&self.data, &self.tab, briefsafe.as_ref().map(|p| p.id.as_str())) { return Err(wb_core::i18n::t("briefsafe-closed").to_string()); }
         // A hidden session opened again is listed again at once, as Claude Code's start hook says it: an agent that runs
         // no hook before its first prompt (Antigravity, on --conversation) would leave it hidden until then.
         if let Some(id) = &reopened && sessions::record_of(&self.data, id).is_some_and(|r| r["ended"] == true) { sessions::unend(&self.data, id); }
@@ -161,8 +161,8 @@ impl Relay {
             // Answers in the interface language, as Claude Code's own `language` setting does: once in the system
             // prompt, not a note every turn. A language the person set themselves is left alone.
             let mut settings = serde_json::Map::new();
-            // A project's settings are its own Claude folder's and its folder's, read beneath them (never through a link).
-            let set_here = |key: &str| match &project {
+            // A Briefsafe's settings are its own Claude folder's and its folder's, read beneath them (never through a link).
+            let set_here = |key: &str| match &briefsafe {
                 None => sessions::claude_setting_set(key, std::path::Path::new(&cwd)),
                 Some(p) => {
                     let has = |root: &std::path::Path, rel: &std::path::Path| wb_core::beneath::read(root, rel, 1 << 20).ok()
@@ -177,9 +177,9 @@ impl Relay {
             }
             // Context and plan usage for the notifications panel come from the status line. A status line the person
             // set is theirs to keep (it can pass the same input on to `whaybench statusline`); without one, ours.
-            // In a project's container the program is on its PATH (the host's install path is not there).
+            // In a Briefsafe's container the program is on its PATH (the host's install path is not there).
             if !set_here("statusLine")
-                && let Some(exe) = if project.is_some() { Some("whaybench".to_string()) } else { paths::own_exe().ok().and_then(|e| wb_core::agents::shell_quote(&e.with_file_name("whaybench")).ok()) } {
+                && let Some(exe) = if briefsafe.is_some() { Some("whaybench".to_string()) } else { paths::own_exe().ok().and_then(|e| wb_core::agents::shell_quote(&e.with_file_name("whaybench")).ok()) } {
                 settings.insert("statusLine".into(), serde_json::json!({"type": "command", "command": format!("{exe} statusline")}));
             }
             if !settings.is_empty() { args.extend(["--settings".into(), serde_json::Value::Object(settings).to_string()]); }
@@ -201,15 +201,15 @@ impl Relay {
             if carry_prompt.is_none() { env.push(("WHAYBENCH_MAP_PROMPT".into(), wb_core::i18n::ai("map-carry-prompt").into())); }
         }
         // An add-on agent's own settings folder, made here: the person has confirmed the add-on by now.
-        if let (Some(a), None) = (&agent, &project) { env.extend(addon_home(&self.data, a)?); }
-        // A Briefsafe project's conversation runs in the project's container (spec 3.22), with its data folder and
+        if let (Some(a), None) = (&agent, &briefsafe) { env.extend(addon_home(&self.data, a)?); }
+        // A Briefsafe's conversation runs in the Briefsafe's container (spec 3.22), with its data folder and
         // the Claude Code token from the keyring; every value goes through podman's own environment.
-        if let Some(s) = &project {
+        if let Some(s) = &briefsafe {
             env.retain(|(k, _)| k != paths::ENV_DATA_DIR);
             env.push((paths::ENV_DATA_DIR.into(), s.open_at.to_string_lossy().to_string()));
             env.push(("CLAUDE_CONFIG_DIR".into(), s.open_at.join(wb_core::roots::CLAUDE_DIR).to_string_lossy().to_string()));
             for k in ["LANG", "LC_ALL"] { if let Ok(v) = std::env::var(k) { env.push((k.into(), v)); } }
-            // An add-on agent (Codex) keeps its settings, sign-in and conversations in the project too.
+            // An add-on agent (Codex) keeps its settings, sign-in and conversations in the Briefsafe too.
             if let Some(a) = &agent {
                 env.push((wb_core::agents::ENV_AGENT.into(), a.id.clone()));
                 let isolated = matches!(place, wb_core::container::Place::Container);
@@ -220,11 +220,11 @@ impl Relay {
                     Ok(Some(t)) => env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), t)),
                     // Said, not left to a sign-in screen nobody expects: the agent can still sign in by itself.
                     Ok(None) => wb_core::status::say(&self.data, wb_core::i18n::t("briefsafe-no-token"), 15),
-                    Err(e) => { record::warn("session", "no token for the project", &e, &[("tab", self.tab.clone())]); wb_core::status::say(&self.data, wb_core::i18n::t("briefsafe-keyring-failed"), 15); }
+                    Err(e) => { record::warn("session", "no token for the Briefsafe", &e, &[("tab", self.tab.clone())]); wb_core::status::say(&self.data, wb_core::i18n::t("briefsafe-keyring-failed"), 15); }
                 }
             }
         }
-        if let (Some(s), wb_core::container::Place::Container) = (&project, &place) {
+        if let (Some(s), wb_core::container::Place::Container) = (&briefsafe, &place) {
             // The agents' programs as they are now: an update since the container started moved them.
             if let Some(home) = std::env::var_os("HOME") { let _ = wb_core::container::refresh_programs(s, std::path::Path::new(&home)); }
             let podman = wb_core::versions::find_program("podman", &std::env::var("PATH").unwrap_or_default(), None).ok_or("podman is not installed")?;
@@ -235,11 +235,11 @@ impl Relay {
             let inner = wb_core::container::exec_args(s, std::path::Path::new(&cwd), &names, &name, &args);
             c_program = CString::new(podman.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
             argv = std::iter::once(Ok(c_program.clone())).chain(inner.iter().map(|a| CString::new(a.as_bytes()).map_err(|e| e.to_string()))).collect::<Result<_, String>>()?;
-            record::decide("session", "in the project's container", "the conversation's folder is an open Briefsafe project's", &[("project", s.id.clone())]);
+            record::decide("session", "in the Briefsafe's container", "the conversation's folder is an open Briefsafe's", &[("briefsafe", s.id.clone())]);
         }
         // What the add-on runs before its agent, where the agent runs (Antigravity: its plugin into that agy's settings).
         if let (Some(a), Some(addon)) = (&agent, &addon_dir) && let Some(setup) = a.setup_args(addon) && let Some((program, rest)) = setup.split_first() {
-            let done = match &project {
+            let done = match &briefsafe {
                 Some(s) if in_container => wb_core::container::run(s, program, rest),
                 _ => std::process::Command::new(program).args(rest).stdin(std::process::Stdio::null()).output().map_err(|e| e.to_string())
                     .and_then(|o| if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }),
@@ -323,8 +323,8 @@ impl Relay {
             write_all(self.master, b"\r");
             return;
         }
-        // A project's tab never holds a host background session, whatever number its records gave it.
-        let in_background = sessions::tab_project(&self.data, &self.tab).is_none() && self.session.as_deref().is_some_and(sessions::background);
+        // A Briefsafe's tab never holds a host background session, whatever number its records gave it.
+        let in_background = sessions::tab_briefsafe(&self.data, &self.tab).is_none() && self.session.as_deref().is_some_and(sessions::background);
         record::decide("session", "typed command", if in_background { "a background session" } else { "this tab's session" }, &[("tab", self.tab.clone()), ("command", name.to_string())]);
         if !in_background {
             write_all(self.master, b"\r");
@@ -347,8 +347,8 @@ impl Relay {
     fn panel_gone(&mut self) {
         if self.closing { return; }
         self.closing = true;
-        // A project's conversation ends with its tab too: the host cannot see or reach what runs on in its container.
-        if wb_core::agents::other() || sessions::tab_project(&self.data, &self.tab).is_some() {
+        // A Briefsafe's conversation ends with its tab too: the host cannot see or reach what runs on in its container.
+        if wb_core::agents::other() || sessions::tab_briefsafe(&self.data, &self.tab).is_some() {
             self.leave_at = Some(Instant::now());
             return;
         }
@@ -401,31 +401,31 @@ impl Relay {
     /// Every 2 seconds: which session this tab holds, its name, and whether it carried on under a new id.
     fn tick(&mut self) {
         if self.closing { return; }
-        // The tab's project closed: its tab goes too, nothing of it stays on screen or is found again by a later open.
-        if let Some(id) = sessions::tab_project(&self.data, &self.tab)
+        // The tab's Briefsafe closed: its tab goes too, nothing of it stays on screen or is found again by a later open.
+        if let Some(id) = sessions::tab_briefsafe(&self.data, &self.tab)
             && !wb_core::roots::stubs(&self.data).iter().any(|s| s.id == id && s.open() && !wb_core::container::closing(s)) {
-                record::decide("session", "tab closed", "its project closed", &[("tab", self.tab.clone()), ("project", id)]);
+                record::decide("session", "tab closed", "its Briefsafe closed", &[("tab", self.tab.clone()), ("briefsafe", id)]);
                 self.closing = true;
                 self.leave_at = Some(Instant::now());
                 return;
             }
-        let project = sessions::tab_project(&self.data, &self.tab).and_then(|id| wb_core::roots::stubs(&self.data).into_iter().find(|s| s.id == id)).map(|s| s.root());
+        let briefsafe = sessions::tab_briefsafe(&self.data, &self.tab).and_then(|id| wb_core::roots::stubs(&self.data).into_iter().find(|s| s.id == id)).map(|s| s.root());
         if let Some(found) = sessions::session_of_tab(&self.data, &self.tab)
             && self.session.as_deref() != Some(&found)
-            // (A project's tab follows no move: its record's word of where it went is not the host's to act on.)
-            && (project.is_some() || !self.session.as_deref().is_some_and(|s| sessions::current_id(&self.data, s) != s)) {
+            // (A Briefsafe's tab follows no move: its record's word of where it went is not the host's to act on.)
+            && (briefsafe.is_some() || !self.session.as_deref().is_some_and(|s| sessions::current_id(&self.data, s) != s)) {
                 record::decide("session", "tab session found", "a session record names this tab", &[("tab", self.tab.clone()), ("old", self.session.clone().unwrap_or_default()), ("new", found.clone())]);
-                if project.is_some() && let Some(old) = &self.session { sessions::mark_off(&self.data, old); }
+                if briefsafe.is_some() && let Some(old) = &self.session { sessions::mark_off(&self.data, old); }
                 self.session = Some(found);
                 self.save_tab();
             }
-        // That it runs: an add-on agent's, and a project's Claude Code (in its container, so not in the list the host
-        // asks Claude Code for). A project's tab writes it in the project, whose record may not be there yet.
-        if (wb_core::agents::other() || project.is_some()) && self.running
+        // That it runs: an add-on agent's, and a Briefsafe's Claude Code (in its container, so not in the list the host
+        // asks Claude Code for). A Briefsafe's tab writes it in the Briefsafe, whose record may not be there yet.
+        if (wb_core::agents::other() || briefsafe.is_some()) && self.running
             && let Some(s) = &self.session {
-                let at = project.unwrap_or_else(|| wb_core::roots::for_session(&self.data, s));
+                let at = briefsafe.unwrap_or_else(|| wb_core::roots::for_session(&self.data, s));
                 let file = sessions::alive_dir(&at).join(s);
-                // A project's Claude Code from its first hook on: before, it may be showing a start screen (sign-in,
+                // A Briefsafe's Claude Code from its first hook on: before, it may be showing a start screen (sign-in,
                 // trust), which a request must not be typed into.
                 // Once seen it stays so: the computer may sleep, or its clock be set, meanwhile.
                 self.hooked = self.hooked || paths::meta(&file).and_then(|m| m.modified()).is_ok_and(|t| t >= self.started_at);
@@ -434,7 +434,7 @@ impl Relay {
                     let _ = paths::write_atomic(&file, self.child.to_string());
                 }
             }
-        if !wb_core::agents::other() && sessions::tab_project(&self.data, &self.tab).is_none() {
+        if !wb_core::agents::other() && sessions::tab_briefsafe(&self.data, &self.tab).is_none() {
             self.resumed_somewhere();
             self.follow_move();
         }
@@ -453,7 +453,7 @@ impl Relay {
         let Some(me) = self.session.clone() else { return };
         let Some((target, empty)) = sessions::resumed_elsewhere(&self.data, &me) else { return };
         self.resumed_at = None;
-        // In the conversation's own root: a project's move stays in the project.
+        // In the conversation's own root: a Briefsafe's move stays in the Briefsafe.
         match wb_core::session_record::moved(&wb_core::roots::for_session(&self.data, &me).root, &me, &target, empty.as_deref()) {
             Ok(()) => record::decide("session", "number change", "/resume opened a session running in the background", &[("tab", self.tab.clone()), ("old", me), ("new", target), ("empty", empty.unwrap_or_default())]),
             Err(e) => record::error("session", "move not recorded", &[("error", e.to_string())]),
@@ -464,9 +464,9 @@ impl Relay {
     /// conversation: if another tab already shows it, this one gives way. A copy left behind is stopped.
     fn follow_move(&mut self) {
         let Some(old) = self.session.clone() else { return };
-        // A project's conversation has no background the host sees: what its record says of one (a host session's
+        // A Briefsafe's conversation has no background the host sees: what its record says of one (a host session's
         // number) is not followed, stopped or taken over.
-        if sessions::tab_project(&self.data, &self.tab).is_some() { return; }
+        if sessions::tab_briefsafe(&self.data, &self.tab).is_some() { return; }
         // Program gone and no move recorded: Claude Code's own note may still say where it went.
         let now = if self.running { sessions::current_id(&self.data, &old) } else { sessions::locate(&self.data, &old) };
         if now == old { return; }
@@ -507,8 +507,8 @@ impl Relay {
         // Do not paste a queued prompt into a permission dialog or an active turn, whatever the agent. A command
         // (/exit when the person ends the session) goes in at once: it must not wait for the turn.
         let commands_only = {
-            // A project's Claude Code before its first hook may be at a start screen: its last state is of last time.
-            let mut waiting = !wb_core::agents::other() && !self.hooked && sessions::tab_project(&self.data, &self.tab).is_some();
+            // A Briefsafe's Claude Code before its first hook may be at a start screen: its last state is of last time.
+            let mut waiting = !wb_core::agents::other() && !self.hooked && sessions::tab_briefsafe(&self.data, &self.tab).is_some();
             if let Some(s) = &self.session {
                 let state = paths::read_text(&sessions::state_dir(&wb_core::roots::for_session(&self.data, s)).join(format!("{s}.json"))).ok()
                     .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
@@ -605,21 +605,21 @@ impl Relay {
     }
 
     fn finish(&mut self) {
-        let of_project = sessions::tab_project(&self.data, &self.tab);
-        // Found by the tab's project, which is forgotten below.
+        let of_briefsafe = sessions::tab_briefsafe(&self.data, &self.tab);
+        // Found by the tab's Briefsafe, which is forgotten below.
         let waiting = sessions::tab_inbox(&self.data, &self.tab);
         if self.running {
             unsafe { libc::kill(self.child, libc::SIGHUP); }
-            // In a project's container the agent is not the child's own: it is ended there.
-            if let Some(p) = sessions::tab_project(&self.data, &self.tab).and_then(|id| wb_core::roots::stubs(&self.data).into_iter().find(|s| s.id == id)) {
+            // In a Briefsafe's container the agent is not the child's own: it is ended there.
+            if let Some(p) = sessions::tab_briefsafe(&self.data, &self.tab).and_then(|id| wb_core::roots::stubs(&self.data).into_iter().find(|s| s.id == id)) {
                 wb_core::container::hang_up(&p, &self.tab);
             }
         }
         // After the agent's own end: its tab no longer says that it runs.
-        if (wb_core::agents::other() || of_project.is_some())
+        if (wb_core::agents::other() || of_briefsafe.is_some())
             && let Some(s) = &self.session { sessions::mark_off(&self.data, s); }
         let _ = fs::remove_file(sessions::tab_file(&self.data, &self.tab));
-        sessions::set_tab_project(&self.data, &self.tab, None);
+        sessions::set_tab_briefsafe(&self.data, &self.tab, None);
         // No request finds the tab any more. What was still to be typed in is not: told to what asked, and to the person.
         let left: Vec<serde_json::Value> = inbox(&waiting).into_iter().filter_map(|(_, v)| v).collect();
         for v in &left { sessions::asked::note_request(&self.data, v, false); }
@@ -706,7 +706,7 @@ fn set_raw() {
 
 fn main() {
     wb_core::paths::private_files();
-    // The Claude Code token for Briefsafe projects, made and stored without copying it (whaybench-panel token_terminal).
+    // The Claude Code token for Briefsafes, made and stored without copying it (whaybench-panel token_terminal).
     if std::env::args().nth(1).as_deref() == Some("--token") {
         let Some(program) = std::env::args().nth(2) else { std::process::exit(2) };
         let stored = token::take(&program).and_then(|t| t.ok_or_else(|| "no token on the screen".to_string()))
@@ -715,22 +715,22 @@ fn main() {
         return;
     }
     let mut args = std::env::args().skip(1);
-    let (mut tab, mut attach, mut resume, mut map_from, mut project) = (None, None, None, None, None);
+    let (mut tab, mut attach, mut resume, mut map_from, mut briefsafe) = (None, None, None, None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--tab" => tab = args.next(),
             "--attach" => attach = args.next(),
             "--resume" => resume = args.next(),
             "--map-from" => map_from = args.next(),
-            "--project" => { project = args.next(); if project.is_none() { let _ = writeln!(std::io::stderr(), "whaybench-term: --project needs a project"); std::process::exit(2); } }
+            "--briefsafe" => { briefsafe = args.next(); if briefsafe.is_none() { let _ = writeln!(std::io::stderr(), "whaybench-term: --briefsafe needs a Briefsafe"); std::process::exit(2); } }
             other => { let _ = writeln!(std::io::stderr(), "whaybench-term: unknown argument {other}"); std::process::exit(2); }
         }
     }
     let Some(tab) = tab else { let _ = writeln!(std::io::stderr(), "whaybench-term: --tab is needed"); std::process::exit(2) };
     let Some(root) = paths::resolve(None, |k| std::env::var(k).ok()) else { std::process::exit(2) };
     let data = Data::new(root);
-    // Noted before anything starts: the tab is that project's, whatever its records say later.
-    if project.is_some() && !sessions::set_tab_project(&data, &tab, project.as_deref()) { std::process::exit(1); }
+    // Noted before anything starts: the tab is that Briefsafe's, whatever its records say later.
+    if briefsafe.is_some() && !sessions::set_tab_briefsafe(&data, &tab, briefsafe.as_deref()) { std::process::exit(1); }
     let run = record::run_id(&data);
     record::open(&data, &format!("term-{tab}"), &run, "first");
     record::install_panic_hook();

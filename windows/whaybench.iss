@@ -74,7 +74,7 @@ begin
   if Step <> usUninstall then exit;
   RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\RunOnce', 'WhaybenchSetup');
   Disk := ExpandConstant('{localappdata}\Whaybench\work.vhdx');
-  // The scheduled task that attaches the work disk; work.vhdx itself stays (the projects outlive the program). Made
+  // The scheduled task that attaches the work disk; work.vhdx itself stays (the Briefsafes outlive the program). Made
   // with administrator rights, it may refuse to go without them: then it is said, and it stays harmless (it attaches
   // the disk, nothing more).
   Exec(ExpandConstant('{sys}\schtasks.exe'), '/delete /tn Whaybench\MountWork /f', '', SW_HIDE, ewWaitUntilTerminated, Code);

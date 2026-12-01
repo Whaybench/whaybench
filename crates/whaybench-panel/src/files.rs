@@ -47,7 +47,7 @@ fn mtime_ms(path: &str) -> Option<i64> {
     std::fs::metadata(path).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|t| t.as_millis() as i64)
 }
 
-// In the root of the conversation shown: a project's file paths stay in the project.
+// In the root of the conversation shown: a Briefsafe's file paths stay in the Briefsafe.
 fn hidden_file(d: &Data) -> std::path::PathBuf { wb_core::roots::for_session(d, &sessions::target(d).unwrap_or_default()).root.join("files-hidden.json") }
 
 fn hidden(d: &Data) -> HashSet<String> {
@@ -80,18 +80,18 @@ pub fn diff_page(path: &str, edits: &[Value], bg: &str, fg: &str) -> String {
 
 struct Panel { node: Option<String>, signature: String }
 
-/// Whether a listed path may be opened (view, vim, an app): a project's list is its agents' to write, so only files
-/// whose real path is in that project.
+/// Whether a listed path may be opened (view, vim, an app): a Briefsafe's list is its agents' to write, so only files
+/// whose real path is in that Briefsafe.
 fn may_open(d: &Data, path: &str) -> bool {
-    let Some(st) = sessions::target(d).and_then(|t| wb_core::roots::Roots::new(d.clone()).project_of(&t)).and_then(|id| wb_core::roots::stubs(d).into_iter().find(|s| s.id == id)) else { return true };
+    let Some(st) = sessions::target(d).and_then(|t| wb_core::roots::Roots::new(d.clone()).briefsafe_of(&t)).and_then(|id| wb_core::roots::stubs(d).into_iter().find(|s| s.id == id)) else { return true };
     let Ok(real) = std::fs::canonicalize(path) else { return false };
     [st.folder.clone(), st.stored().root].iter().filter_map(|r| std::fs::canonicalize(r).ok()).any(|r| real.starts_with(r))
         // Never where the data rests in its folder (a vault's encrypted files and key file): it is shown at its open place.
-        && !std::fs::canonicalize(st.folder.join(wb_core::roots::PROJECT_DATA)).is_ok_and(|r| real.starts_with(&r) && !st.stored().root.starts_with(&r))
+        && !std::fs::canonicalize(st.folder.join(wb_core::roots::BRIEFSAFE_DATA)).is_ok_and(|r| real.starts_with(&r) && !st.stored().root.starts_with(&r))
 }
 
 fn menu(d: &Data, list: &gtk::ListBox, path: &str, x: f64, y: f64, redraw: Rc<dyn Fn()>) {
-    if !may_open(d, path) { return status::say(d, wb_core::i18n::t("briefsafe-outside-project"), 6); }
+    if !may_open(d, path) { return status::say(d, wb_core::i18n::t("briefsafe-outside"), 6); }
     let group = gio::SimpleActionGroup::new();
     let top = gio::Menu::new();
     let n = Rc::new(std::cell::Cell::new(0));
@@ -124,7 +124,7 @@ fn menu(d: &Data, list: &gtk::ListBox, path: &str, x: f64, y: f64, redraw: Rc<dy
     if let Some(session) = sessions::target(d) {
         let edits = records::file_edits(d, &session, path);
         if !edits.is_empty() {
-            // A project's file differences are written in the project, not the host's data folder (spec 3.22).
+            // A Briefsafe's file differences are written in the Briefsafe, not the host's data folder (spec 3.22).
             let (d2, p, at) = (d.clone(), path.to_string(), wb_core::roots::for_session(d, &session));
             add(&sec, wb_core::i18n::t("ai-edits"), Box::new(move || {
                 let t = wb_core::theme::load_active(&d2);
@@ -137,7 +137,7 @@ fn menu(d: &Data, list: &gtk::ListBox, path: &str, x: f64, y: f64, redraw: Rc<dy
     }
     {
         let (d2, p, redraw) = (d.clone(), path.to_string(), redraw.clone());
-        // The list of the root the menu was opened in: pressed after that changed (its project locked), nothing.
+        // The list of the root the menu was opened in: pressed after that changed (its Briefsafe locked), nothing.
         let file_then = hidden_file(d);
         add(&sec, wb_core::i18n::t("remove-from-list"), Box::new(move || {
             if hidden_file(&d2) != file_then { return; }
@@ -165,7 +165,7 @@ thread_local! {
 }
 
 fn draw(d: &Data, list: &gtk::ListBox, panel: &RefCell<Panel>, unit: i32, force: bool) {
-    // No session in front: an empty list, not the one drawn before (a project's, closed since).
+    // No session in front: an empty list, not the one drawn before (a Briefsafe's, closed since).
     let Some(session) = sessions::target(d) else {
         while let Some(r) = list.row_at_index(0) { list.remove(&r); }
         panel.borrow_mut().signature.clear();
@@ -185,10 +185,10 @@ fn draw(d: &Data, list: &gtk::ListBox, panel: &RefCell<Panel>, unit: i32, force:
         }
         touches.retain(|t| branch.contains(s(t, "node")));
     }
-    // A project's conversation: only paths of that project are looked at (its records are its agents' to write).
-    if let Some(pid) = wb_core::roots::Roots::new(d.clone()).project_of(&session) {
-        // By where it really is (a link in the project to a host file is not the project's).
-        let places: Vec<std::path::PathBuf> = wb_core::roots::stubs(d).into_iter().filter(|st| st.id == pid)
+    // A Briefsafe's conversation: only paths of that Briefsafe are looked at (its records are its agents' to write).
+    if let Some(bid) = wb_core::roots::Roots::new(d.clone()).briefsafe_of(&session) {
+        // By where it really is (a link in the Briefsafe to a host file is not the Briefsafe's).
+        let places: Vec<std::path::PathBuf> = wb_core::roots::stubs(d).into_iter().filter(|st| st.id == bid)
             .flat_map(|st| [st.folder.clone(), st.stored().root]).filter_map(|p| std::fs::canonicalize(p).ok()).collect();
         let mine = |p: &str| std::fs::canonicalize(p).is_ok_and(|real| places.iter().any(|r| real.starts_with(r)));
         touches.retain(|t| mine(s(t, "path")));

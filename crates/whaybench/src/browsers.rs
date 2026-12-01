@@ -10,7 +10,7 @@ use std::{collections::{HashMap, HashSet}, time::{Duration, Instant}};
 use smithay::utils::SERIAL_COUNTER;
 use wb_core::{container, log as record, roots, view};
 
-use crate::{App, layout::Panel, state::project_of};
+use crate::{App, layout::Panel, state::briefsafe_of};
 
 /// How long a window the person asked for by the menu may take to come.
 const ASKED: Duration = Duration::from_secs(30);
@@ -19,7 +19,7 @@ const PRESSED: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct Browsers {
-    /// The isolated project whose conversation is chosen; none: the host.
+    /// The isolated Briefsafe whose conversation is chosen; none: the host.
     side: Option<String>,
     /// Where the person went last.
     last: Went,
@@ -35,10 +35,10 @@ pub struct Browsers {
     stand_in: HashMap<u64, u64>,
 }
 
-/// Where the person went last: to a window of the host's, to a project's browser, or from one to what a program put under
+/// Where the person went last: to a window of the host's, to a Briefsafe's browser, or from one to what a program put under
 /// their hands since (a tab that opened): then no browser takes the keyboard by itself.
 #[derive(Clone, Default, PartialEq, Debug)]
-enum Went { #[default] Host, Project(String), Away }
+enum Went { #[default] Host, Briefsafe(String), Away }
 
 #[cfg(test)]
 impl Browsers {
@@ -52,13 +52,13 @@ pub enum Opens { WithKeys, InFront, Elsewhere }
 
 fn app_of(key: &str) -> &str { key.split('#').next().unwrap_or(key) }
 
-/// Whether a tab of this key is a browser: the host's or a project's.
-pub fn is_browser(key: &str) -> bool { app_of(key) == view::FIREFOX_APP || view::browser_project(key).is_some() }
+/// Whether a tab of this key is a browser: the host's or a Briefsafe's.
+pub fn is_browser(key: &str) -> bool { app_of(key) == view::FIREFOX_APP || view::browser_briefsafe(key).is_some() }
 
-/// The room a dialog gets of what it asks: a project's never the whole screen, whatever size it takes.
-pub fn room(of_project: bool, asks: i32, all: f64) -> f64 { if of_project { (asks as f64).min((all - 80.0).max(1.0)) } else { asks as f64 } }
+/// The room a dialog gets of what it asks: a Briefsafe's never the whole screen, whatever size it takes.
+pub fn room(of_briefsafe: bool, asks: i32, all: f64) -> f64 { if of_briefsafe { (asks as f64).min((all - 80.0).max(1.0)) } else { asks as f64 } }
 
-fn app_of_side(side: Option<&str>) -> String { side.map_or(view::FIREFOX_APP.to_string(), view::project_browser_app) }
+fn app_of_side(side: Option<&str>) -> String { side.map_or(view::FIREFOX_APP.to_string(), view::briefsafe_browser_app) }
 
 /// The newest tab of the app (a dialog of it comes after it).
 fn newest(p: &Panel, app: &str) -> Option<usize> { p.tabs.iter().enumerate().filter(|(_, t)| app_of(&t.key) == app).max_by_key(|(_, t)| t.id).map(|(i, _)| i) }
@@ -69,12 +69,12 @@ fn instead(p: &Panel) -> Option<usize> {
 }
 
 impl App {
-    /// The project whose conversation the person has chosen; none: a conversation of the host, or no conversation.
-    pub fn chosen_project(&self) -> Option<String> { self.focused_term.as_ref().and_then(|(tab, _)| wb_core::sessions::tab_project(&self.data, tab)) }
+    /// The Briefsafe whose conversation the person has chosen; none: a conversation of the host, or no conversation.
+    pub fn chosen_briefsafe(&self) -> Option<String> { self.focused_term.as_ref().and_then(|(tab, _)| wb_core::sessions::tab_briefsafe(&self.data, tab)) }
 
-    /// That project, when it has a browser of its own (it runs in its container).
+    /// That Briefsafe, when it has a browser of its own (it runs in its container).
     fn chosen_isolated(&self) -> Option<roots::Stub> {
-        let p = self.chosen_project()?;
+        let p = self.chosen_briefsafe()?;
         roots::stubs(&self.data).into_iter().find(|s| s.id == p && container::opened_isolated(s))
     }
 
@@ -84,8 +84,8 @@ impl App {
         self.windows.iter().find(|(_, w)| *w.toplevel().unwrap().wl_surface() == focus).map(|(id, _)| *id)
     }
 
-    /// The project the window with the keyboard is of.
-    fn keys_project(&self) -> Option<String> { self.seat.get_keyboard()?.current_focus().and_then(|s| project_of(&s)).map(|(id, _)| id) }
+    /// The Briefsafe the window with the keyboard is of.
+    fn keys_briefsafe(&self) -> Option<String> { self.seat.get_keyboard()?.current_focus().and_then(|s| briefsafe_of(&s)).map(|(id, _)| id) }
 
     /// Whether the person asked for the browser of this side by the menu just now.
     fn asked(&self, side: Option<&str>) -> bool { self.browsers.asked.get(&app_of_side(side)).is_some_and(|at| at.elapsed() < ASKED) }
@@ -93,23 +93,23 @@ impl App {
     /// The person asked for this browser by the menu: its window may come with the keyboard, until they go elsewhere.
     pub fn ask_browser(&mut self, app: &str) { self.browsers.asked.insert(app.to_string(), Instant::now()); }
 
-    /// Whether the person types for an isolated project: in its conversation, or in the input panel with it chosen.
-    pub fn typing_for_project(&self) -> bool {
+    /// Whether the person types for an isolated Briefsafe: in its conversation, or in the input panel with it chosen.
+    pub fn typing_for_briefsafe(&self) -> bool {
         let Some(id) = self.keys_tab() else { return false };
         let input = self.surface.holding_tab(id).is_some_and(|p| p.tabs.iter().any(|t| t.id == id && app_of(&t.key) == "dev.whaybench.input"));
         (input || self.terms.contains_key(&id)) && self.chosen_isolated().is_some()
     }
 
-    /// The window they typed for a project in is closing: no browser takes what they go on typing.
-    pub fn closing_under_typing(&mut self, id: u64) { if self.keys_tab() == Some(id) && self.typing_for_project() { self.browsers.last = Went::Away; } }
+    /// The window they typed for a Briefsafe in is closing: no browser takes what they go on typing.
+    pub fn closing_under_typing(&mut self, id: u64) { if self.keys_tab() == Some(id) && self.typing_for_briefsafe() { self.browsers.last = Went::Away; } }
 
     /// Whether a program may give the keyboard to this tab. Any that is no browser; a browser only where the person is
     /// or was last, or asked to be: what they type for one side never goes on into another's page.
     pub fn may_have_keys(&self, id: u64) -> bool {
         let Some(key) = self.surface.holding_tab(id).and_then(|p| p.tabs.iter().find(|t| t.id == id)).map(|t| t.key.as_str()) else { return true };
         if !is_browser(key) { return true; }
-        let side = view::browser_project(key);
-        let there = match &self.browsers.last { Went::Host => side.is_none() && !self.typing_for_project(), Went::Project(p) => side == Some(p.as_str()), Went::Away => false };
+        let side = view::browser_briefsafe(key);
+        let there = match &self.browsers.last { Went::Host => side.is_none() && !self.typing_for_briefsafe(), Went::Briefsafe(p) => side == Some(p.as_str()), Went::Away => false };
         there || self.asked(side) && self.browsers.side.as_deref() == side
     }
 
@@ -118,10 +118,10 @@ impl App {
     pub fn keys_given(&mut self, id: u64, person: bool, modal: bool) {
         if modal { return; }
         if person { self.browsers.asked.clear(); }
-        let project = self.surface.holding_tab(id).and_then(|p| p.tabs.iter().find(|t| t.id == id)).and_then(|t| view::browser_project(&t.key)).map(String::from);
-        self.browsers.last = match (project, &self.browsers.last) {
-            (Some(p), _) => Went::Project(p),
-            (None, Went::Project(_) | Went::Away) if !person => Went::Away,
+        let briefsafe = self.surface.holding_tab(id).and_then(|p| p.tabs.iter().find(|t| t.id == id)).and_then(|t| view::browser_briefsafe(&t.key)).map(String::from);
+        self.browsers.last = match (briefsafe, &self.browsers.last) {
+            (Some(p), _) => Went::Briefsafe(p),
+            (None, Went::Briefsafe(_) | Went::Away) if !person => Went::Away,
             (None, _) => Went::Host,
         };
     }
@@ -143,12 +143,12 @@ impl App {
         self.browsers.stand_in.remove(&pid);
     }
 
-    /// Where a browser's window may open now (`project`: none is the host's).
-    pub fn browser_opens(&self, project: Option<&str>) -> Opens {
-        let here = self.keys_project();
-        match project {
-            // The host's opens with the keyboard, as it always has; not while the person types in a project's, or did when it went.
-            None => if here.is_none() && self.browsers.last == Went::Host && !self.typing_for_project() || self.asked(None) && self.browsers.side.is_none() { Opens::WithKeys } else { Opens::InFront },
+    /// Where a browser's window may open now (`briefsafe`: none is the host's).
+    pub fn browser_opens(&self, briefsafe: Option<&str>) -> Opens {
+        let here = self.keys_briefsafe();
+        match briefsafe {
+            // The host's opens with the keyboard, as it always has; not while the person types in a Briefsafe's, or did when it went.
+            None => if here.is_none() && self.browsers.last == Went::Host && !self.typing_for_briefsafe() || self.asked(None) && self.browsers.side.is_none() { Opens::WithKeys } else { Opens::InFront },
             Some(p) if here.as_deref() == Some(p) => Opens::WithKeys,
             Some(p) if self.chosen_isolated().is_none_or(|s| s.id != p) => Opens::Elsewhere,
             Some(p) => if self.asked(Some(p)) { Opens::WithKeys } else { Opens::InFront },
@@ -183,19 +183,19 @@ impl App {
         if opens == Opens::InFront { self.refuse_keys(); }
     }
 
-    /// A project asks for its browser to be shown: with its conversation chosen, not under the person's hands, and
+    /// A Briefsafe asks for its browser to be shown: with its conversation chosen, not under the person's hands, and
     /// never with the keyboard.
-    pub fn front_project_browser(&mut self, project: &str) {
-        if self.chosen_isolated().is_none_or(|s| s.id != project) { return; }
-        let app = view::project_browser_app(project);
+    pub fn front_briefsafe_browser(&mut self, briefsafe: &str) {
+        if self.chosen_isolated().is_none_or(|s| s.id != briefsafe) { return; }
+        let app = view::briefsafe_browser_app(briefsafe);
         if !self.try_front(&app) { self.browsers.front_due.insert(app); }
     }
 
-    /// The host's browser asked for by a program while the person types for a project: shown with a conversation of the
-    /// host's. Whether it waits. One that does not wait (asked for from a panel, as a project's inner login) stays in front.
+    /// The host's browser asked for by a program while the person types for a Briefsafe: shown with a conversation of the
+    /// host's. Whether it waits. One that does not wait (asked for from a panel, as a Briefsafe's inner login) stays in front.
     pub fn host_browser_waits(&mut self, app: &str) -> bool {
         if app != view::FIREFOX_APP { return false; }
-        if self.keys_project().is_some() || self.browsers.last != Went::Host || self.typing_for_project() { self.browsers.front_due.insert(app.to_string()); return true; }
+        if self.keys_briefsafe().is_some() || self.browsers.last != Went::Host || self.typing_for_briefsafe() { self.browsers.front_due.insert(app.to_string()); return true; }
         if let Some(id) = self.surface.panels.iter().find_map(|p| newest(p, app).map(|i| p.tabs[i].id)) { self.browsers.pinned.insert(id); }
         false
     }
@@ -222,7 +222,7 @@ impl App {
 
     /// The browser follows the conversation the person chose, as the view does: no browser of another side is left in
     /// front; where the chosen side has none, the view stands in for it, and it comes back there with its conversation.
-    /// By the tab's own note, which a new project tab writes only after its window is here.
+    /// By the tab's own note, which a new Briefsafe tab writes only after its window is here.
     pub fn settle_browsers(&mut self) {
         let side = self.chosen_isolated().map(|s| s.id);
         if side != self.browsers.side {
@@ -260,10 +260,10 @@ impl App {
         let _ = wb_core::paths::write_atomic(&view::chosen_browser_file(&self.data), app);
     }
 
-    /// The menu's browser line: the browser of the conversation the person is in. Whether that was a project's.
-    pub fn toggle_project_browser(&mut self) -> bool {
-        let Some(project) = self.chosen_isolated() else { return false };
-        let key = view::project_browser_app(&project.id);
+    /// The menu's browser line: the browser of the conversation the person is in. Whether that was a Briefsafe's.
+    pub fn toggle_briefsafe_browser(&mut self) -> bool {
+        let Some(briefsafe) = self.chosen_isolated() else { return false };
+        let key = view::briefsafe_browser_app(&briefsafe.id);
         if self.surface.panels.iter().any(|p| newest(p, &key).is_some()) { self.close_app(&key); return true; }
         if self.starting.get(&key).is_some_and(|at| at.elapsed() < PRESSED) { return true; }
         self.ask_browser(&key);
@@ -271,9 +271,9 @@ impl App {
         // Off the event loop: podman takes its time, and its answer is the person's to see.
         let data = self.data.clone();
         std::thread::spawn(move || {
-            if let Err(e) = container::show_browser(&project) {
+            if let Err(e) = container::show_browser(&briefsafe) {
                 wb_core::status::say(&data, &e, 10);
-                record::warn("browser", "project's browser not shown", &e, &[("project", project.id.clone())]);
+                record::warn("browser", "Briefsafe's browser not shown", &e, &[("briefsafe", briefsafe.id.clone())]);
             }
         });
         true

@@ -16,7 +16,7 @@ fn link_commands() {
     let Some(bins) = bins.parent().map(PathBuf::from) else { return };
     let dir = PathBuf::from(home).join(".local/bin");
     let _ = std::fs::create_dir_all(&dir);
-    for name in ["whaybench", "whaybench-view", "whaybench-project", "whaybench-files"] {
+    for name in ["whaybench", "whaybench-view", "whaybench-briefsafe", "whaybench-files"] {
         let (link, target) = (dir.join(name), bins.join(name));
         if !target.exists() { continue; }
         let ours = std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink());
@@ -129,8 +129,8 @@ fn check_needed(parts: &[(String, String)]) {
 /// What a new conversation tab starts with.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TermOpen { pub attach: Option<String>, pub resume: Option<String>, pub map_from: Option<String>, #[serde(default)] pub agent: Option<String>,
-    /// The Briefsafe project the conversation is of, known when it was asked for: closed by then, the tab does not open.
-    #[serde(default)] pub project: Option<String>,
+    /// The Briefsafe the conversation is of, known when it was asked for: closed by then, the tab does not open.
+    #[serde(default)] pub briefsafe: Option<String>,
     /// Asked for by an agent, not the person.
     #[serde(default)] pub by_agent: bool }
 
@@ -154,7 +154,7 @@ pub fn terminal_command(open: &TermOpen, data: &paths::Data) -> Result<(String, 
     if let Some(a) = &open.attach { command += &format!(" --attach {}", q(a)?); }
     if let Some(r) = &open.resume { command += &format!(" --resume {}", q(r)?); }
     if let Some(m) = &open.map_from { command += &format!(" --map-from {}", q(m)?); }
-    if let Some(p) = &open.project { command += &format!(" --project {}", q(p)?); }
+    if let Some(p) = &open.briefsafe { command += &format!(" --briefsafe {}", q(p)?); }
     Ok((command, tab))
 }
 
@@ -170,7 +170,7 @@ fn agent_env(open: &TermOpen, data: &paths::Data) -> Result<String, String> {
     Ok(format!("{}={id}", wb_core::agents::ENV_AGENT))
 }
 
-/// A command for the log: a viewer's terminal without what it shows (a project's file names are its content).
+/// A command for the log: a viewer's terminal without what it shows (a Briefsafe's file names are its content).
 fn without_shown(command: &str) -> &str {
     if command.contains(&format!("--class {} ", wb_core::view::TERM_APP)) { command.split(" -e ").next().unwrap_or("") } else { command }
 }
@@ -332,7 +332,7 @@ pub fn spawn_app(command: &str, socket: &OsStr, data: &paths::Data, run: &str) {
 }
 
 fn start_app(command: &str, socket: &OsStr, data: &paths::Data, run: &str) -> Option<std::process::Child> {
-    // The program's own commands (whaybench-project and the like) are found by the apps and by Claude Code.
+    // The program's own commands (whaybench-briefsafe and the like) are found by the apps and by Claude Code.
     let bins = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
     let shims = open_shim(data, &bins);
     let path = format!("{shims}{bins}:{}", std::env::var("PATH").unwrap_or_default());
@@ -361,7 +361,7 @@ fn start_app(command: &str, socket: &OsStr, data: &paths::Data, run: &str) -> Op
         .spawn();
     match started {
         Ok(c) => {
-            // A command naming a project's open place carries its file names: only the program is logged.
+            // A command naming a Briefsafe's open place carries its file names: only the program is logged.
             let open = data.cache().join("open");
             let logged = if command.contains(&*open.to_string_lossy()) { command.split_whitespace().next().unwrap_or("") } else { without_shown(command) }.to_string();
             record::decide("screen", "app started", "a requested app", &[("command", logged), ("process", c.id().to_string())]);

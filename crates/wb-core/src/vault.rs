@@ -1,5 +1,5 @@
-//! A Briefsafe project's vault (spec 3.22): its data encrypted with gocryptfs in `<folder>/.whaybench`,
-//! opened by the host in `$XDG_RUNTIME_DIR/whaybench/<container name>/<id>` while the project is open. The key is a
+//! A Briefsafe's vault (spec 3.22): its data encrypted with gocryptfs in `<folder>/.whaybench`,
+//! opened by the host in `$XDG_RUNTIME_DIR/whaybench/<container name>/<id>` while the Briefsafe is open. The key is a
 //! random one kept in the keyring; it goes to gocryptfs on standard input only, never on a command line or in a file.
 //! The recovery key (gocryptfs's master key) is shown once, when the vault is made.
 use std::{
@@ -10,10 +10,10 @@ use std::{
 
 use crate::roots::Stub;
 
-/// The keyring entry of a project's vault key: one per project of one data folder.
+/// The keyring entry of a Briefsafe's vault key: one per Briefsafe of one data folder.
 pub fn key_name(s: &Stub) -> String { format!("vault-{}-{}", s.id, s.made) }
 
-/// The folder bound into the project's container over its `cache/open` (`rslave`: the vault mounted in it shows
+/// The folder bound into the Briefsafe's container over its `cache/open` (`rslave`: the vault mounted in it shows
 /// there), private to the person.
 pub fn run_dir(s: &Stub) -> PathBuf {
     // The person's runtime folder by their user number, not by a variable each program may have or not (it would
@@ -27,11 +27,11 @@ pub fn runtime_dir() -> PathBuf {
     PathBuf::from(format!("/run/user/{}/whaybench", unsafe { libc::getuid() }))
 }
 
-/// Where the vault is open: the project's data root then.
+/// Where the vault is open: the Briefsafe's data root then.
 pub fn mountpoint(s: &Stub) -> PathBuf { run_dir(s).join(&s.id) }
 
 /// Where the encrypted data rests.
-pub fn cipher_dir(s: &Stub) -> PathBuf { s.folder.join(crate::roots::PROJECT_DATA) }
+pub fn cipher_dir(s: &Stub) -> PathBuf { s.folder.join(crate::roots::BRIEFSAFE_DATA) }
 
 fn run(args: &[&str], input: &str) -> Result<String, String> {
     let mut child = Command::new(args[0]).args(&args[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
@@ -64,7 +64,7 @@ pub fn create(s: &Stub) -> Result<String, String> {
     let c = cipher.to_string_lossy().to_string();
     run(&["gocryptfs", "-init", "-q", &c], &format!("{key}\n"))?;
     let recovery = run(&["gocryptfs-xray", "-dumpmasterkey", &format!("{c}/gocryptfs.conf")], &format!("{key}\n"))?;
-    crate::secret::set(&key_name(s), &format!("Whaybench project {}", s.name), &key)?;
+    crate::secret::set(&key_name(s), &format!("Whaybench Briefsafe {}", s.name), &key)?;
     Ok(recovery)
 }
 
@@ -133,7 +133,7 @@ pub fn note_made(host: &crate::paths::Data) { let _ = std::fs::write(host.root.j
 pub fn ready(s: &Stub) -> bool { mounted(s) && std::fs::metadata(mountpoint(s)).is_ok() }
 
 /// Opens the vault with the key from the keyring. None in the keyring: `NO_KEY`.
-pub const NO_KEY: &str = "no key for this project in the keyring";
+pub const NO_KEY: &str = "no key for this Briefsafe in the keyring";
 pub fn mount(s: &Stub) -> Result<(), String> {
     if ready(s) { return Ok(()); }
     // A mount whose gocryptfs died ("transport endpoint is not connected"): taken off before opening again.
@@ -161,18 +161,18 @@ fn mount_with(s: &Stub, flags: &[&str], secret: &str) -> Result<(), String> {
 
 /// Opens the vault with its recovery key, then gives it a new key, kept in the keyring (the old one is gone).
 /// gocryptfs takes any master key here without a check: the new key is kept only once the vault opened with it shows
-/// this project's own marker inside; otherwise the vault's key file is put back as it was and nothing is kept.
+/// this Briefsafe's own marker inside; otherwise the vault's key file is put back as it was and nothing is kept.
 pub fn mount_with_recovery(s: &Stub, recovery: &str) -> Result<(), String> {
     // One line of hex (gocryptfs prints it with dashes too): a second line would be taken for the new password.
     let recovery: String = recovery.trim().chars().filter(|c| *c != '-').collect();
     if recovery.len() != 64 || !recovery.chars().all(|c| c.is_ascii_hexdigit()) { return Err("a recovery key is 64 hexadecimal digits on one line".into()); }
     if mounted(s) { return Err("the vault is open already".into()); }
-    // Tried first, read-only, before the vault's key file is touched: a key that does not show this project's marker
+    // Tried first, read-only, before the vault's key file is touched: a key that does not show this Briefsafe's marker
     // changes nothing at all.
     let tried = mount_with(s, &["-masterkey=stdin", "-ro"], &recovery).map(|_| s.intact_open());
     let _ = unmount(s);
     if mounted(s) { return Err("the vault could not be closed after trying the recovery key".into()); }
-    if !matches!(tried, Ok(true)) { return Err("that recovery key does not open this project's vault".into()); }
+    if !matches!(tried, Ok(true)) { return Err("that recovery key does not open this Briefsafe's vault".into()); }
     let cipher = cipher_dir(s);
     let (conf, bak) = (cipher.join("gocryptfs.conf"), cipher.join("gocryptfs.conf.bak"));
     // One left by an earlier try that stopped half way: kept aside, never thrown away (it may be the one that opens).
@@ -184,8 +184,8 @@ pub fn mount_with_recovery(s: &Stub, recovery: &str) -> Result<(), String> {
         match std::fs::rename(&bak, &conf) { Ok(()) => why, Err(e) => format!("{why}; and the vault's key file could not be put back from {}: {e}", bak.display()) }
     };
     if let Err(e) = mount_with(s, &[], &key) { return Err(undo(e)); }
-    if !s.intact_open() { return Err(undo("that recovery key does not open this project's vault".into())); }
-    if let Err(e) = crate::secret::set(&key_name(s), &format!("Whaybench project {}", s.name), &key) { return Err(undo(format!("the new key could not be kept in the keyring: {e}"))); }
+    if !s.intact_open() { return Err(undo("that recovery key does not open this Briefsafe's vault".into())); }
+    if let Err(e) = crate::secret::set(&key_name(s), &format!("Whaybench Briefsafe {}", s.name), &key) { return Err(undo(format!("the new key could not be kept in the keyring: {e}"))); }
     // Kept: the old key file (opened by the old key) goes.
     let _ = std::fs::remove_file(&bak);
     Ok(())
@@ -196,5 +196,5 @@ pub fn unmount(s: &Stub) -> Result<(), String> {
     if !mounted(s) { return Ok(()); }
     let m = mountpoint(s).to_string_lossy().to_string();
     let out = Command::new("fusermount3").args(["-u", &m]).output().map_err(|e| format!("fusermount3: {e}"))?;
-    if out.status.success() { Ok(()) } else { Err(format!("the project's vault stays open: {}", String::from_utf8_lossy(&out.stderr).trim())) }
+    if out.status.success() { Ok(()) } else { Err(format!("the Briefsafe's vault stays open: {}", String::from_utf8_lossy(&out.stderr).trim())) }
 }

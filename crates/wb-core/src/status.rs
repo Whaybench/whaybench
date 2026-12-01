@@ -21,7 +21,7 @@ pub fn unsay(d: &Data, text: &str) {
     if there.is_some_and(|v| v["text"] == text) { let _ = fs::remove_file(status_file(d)); }
 }
 
-/// The message to show now, if any: the newest of the host's and the open projects' (each says in its own root).
+/// The message to show now, if any: the newest of the host's and the open Briefsafes' (each says in its own root).
 pub fn current(d: &Data) -> Option<String> { current_until(d).map(|m| m.0) }
 
 /// The message shown now and when it goes (ms since 1970), read together: one that runs out between two reads is
@@ -30,8 +30,8 @@ pub fn current_until(d: &Data) -> Option<(String, u128)> {
     crate::roots::all_of(d).iter().filter_map(|r| {
         let v: serde_json::Value = serde_json::from_str(&crate::paths::read_text(&status_file(r)).ok()?).ok()?;
         let until = v.get("until")?.as_u64()? as u128;
-        // Gone once over: a message about a project (a node's name) does not stay in the host's folder.
-        if until <= now_ms() && !crate::roots::is_project_root(r) { let _ = fs::remove_file(status_file(r)); }
+        // Gone once over: a message about a Briefsafe (a node's name) does not stay in the host's folder.
+        if until <= now_ms() && !crate::roots::is_briefsafe_root(r) { let _ = fs::remove_file(status_file(r)); }
         (until > now_ms()).then(|| Some((until, v.get("text")?.as_str()?.to_string()))).flatten()
     }).max_by_key(|m| m.0).map(|(until, text)| (text, until))
 }

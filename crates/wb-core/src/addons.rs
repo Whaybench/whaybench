@@ -20,8 +20,8 @@ const BUNDLED: [(&str, &str, &str); 25] = [
     ("themes/light", "theme.json", include_str!("../../../addons/themes/light/theme.json")),
     ("themes/dark", "theme.json", include_str!("../../../addons/themes/dark/theme.json")),
     ("themes/wada-sanzo", "theme.json", include_str!("../../../addons/themes/wada-sanzo/theme.json")),
-    ("project-docs/wbs", "WBS.md", include_str!("../../../addons/project-docs/wbs/WBS.md")),
-    ("project-docs/change-proposal", "Change proposal.md", include_str!("../../../addons/project-docs/change-proposal/Change proposal.md")),
+    ("briefsafe-docs/wbs", "WBS.md", include_str!("../../../addons/briefsafe-docs/wbs/WBS.md")),
+    ("briefsafe-docs/change-proposal", "Change proposal.md", include_str!("../../../addons/briefsafe-docs/change-proposal/Change proposal.md")),
     ("agents/codex", "agent.json", include_str!("../../../addons/agents/codex/agent.json")),
     ("agents/codex", "config.toml", include_str!("../../../addons/agents/codex/config.toml")),
     ("agents/codex", "hooks.json", include_str!("../../../addons/agents/codex/hooks.json")),
@@ -40,7 +40,7 @@ const GUIDES: [(&str, &str); 5] = [
     ("languages", include_str!("../../../addons/languages/README.md")),
     ("map-styles", include_str!("../../../addons/map-styles/README.md")),
     ("themes", include_str!("../../../addons/themes/README.md")),
-    ("project-docs", include_str!("../../../addons/project-docs/README.md")),
+    ("briefsafe-docs", include_str!("../../../addons/briefsafe-docs/README.md")),
     ("agents", include_str!("../../../addons/agents/README.md")),
 ];
 
@@ -121,10 +121,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let d = Data::new(dir.clone());
         install_bundled(&d);
-        assert!(dir.join("addons/project-docs/wbs/WBS.md").exists() && dir.join("addons/project-docs/README.md").exists());
-        fs::remove_dir_all(dir.join("addons/project-docs/wbs")).unwrap();
+        assert!(dir.join("addons/briefsafe-docs/wbs/WBS.md").exists() && dir.join("addons/briefsafe-docs/README.md").exists());
+        fs::remove_dir_all(dir.join("addons/briefsafe-docs/wbs")).unwrap();
         install_bundled(&d);
-        assert!(!dir.join("addons/project-docs/wbs").exists());
+        assert!(!dir.join("addons/briefsafe-docs/wbs").exists());
         // An older version is replaced; what the program wrote beside it stays.
         fs::write(dir.join("addons/themes/dark/theme.json"), "old").unwrap();
         fs::write(dir.join("addons/themes/dark/settings.json"), "{}").unwrap();

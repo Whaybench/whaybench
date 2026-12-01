@@ -1,4 +1,4 @@
-//! Project folders (spec 3.22): a project folder is a btrfs subvolume, its snapshots are read-only subvolumes in a
+//! Briefsafe folders (spec 3.22): a Briefsafe folder is a btrfs subvolume, its snapshots are read-only subvolumes in a
 //! hidden folder beside it (`.<name>.snapshots/<number>`). Where the file system is not btrfs the folder is a plain
 //! directory and has no snapshots.
 use std::{
@@ -11,7 +11,7 @@ use std::{
 
 use crate::{Res, now_ms};
 
-/// Snapshots kept per project; the oldest go first. Each is whole, not a step on another, so any can go.
+/// Snapshots kept per Briefsafe; the oldest go first. Each is whole, not a step on another, so any can go.
 const SNAPSHOT_LIMIT: usize = 30;
 
 /// Old snapshots deleted at most in one save (file by file each can take minutes).
@@ -41,7 +41,7 @@ fn read_only(path: &Path) -> bool {
 
 pub fn is_subvolume(path: &Path) -> bool { fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && m.ino() == SUBVOLUME_INODE) }
 
-/// Makes the project folder: a subvolume on btrfs, else a plain folder. With `from`, everything in that folder is
+/// Makes the Briefsafe folder: a subvolume on btrfs, else a plain folder. With `from`, everything in that folder is
 /// copied in (reflinked where it can be). Answers whether the folder is a subvolume.
 pub fn make(dir: &Path, from: Option<&Path>) -> Res<bool> {
     if fs::symlink_metadata(dir).is_ok() { return Err(format!("folder exists: {}", dir.display())); }
@@ -49,7 +49,7 @@ pub fn make(dir: &Path, from: Option<&Path>) -> Res<bool> {
         let src = fs::canonicalize(src).map_err(|e| format!("{}: {e}", src.display()))?;
         if !src.is_dir() { return Err(format!("not a folder: {}", src.display())); }
         let parent = dir.parent().map(|p| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())).unwrap_or_default();
-        if parent.starts_with(&src) { return Err(format!("the project folder cannot be inside the folder copied from: {}", src.display())); }
+        if parent.starts_with(&src) { return Err(format!("the Briefsafe folder cannot be inside the folder copied from: {}", src.display())); }
     }
     let parent = dir.parent().ok_or("no parent folder")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -69,7 +69,7 @@ pub fn copy_into(src: &Path, dst: &Path) -> Res<()> {
     run("cp", &["-a".as_ref(), "--reflink=auto".as_ref(), src.join(".").as_os_str(), dst.as_os_str()])
 }
 
-/// Removes a project folder just made, when making the project failed after it.
+/// Removes a Briefsafe folder just made, when making the Briefsafe failed after it.
 pub fn discard(dir: &Path, subvolume: bool) -> Res<()> {
     // A user's own subvolume can also go by emptying it and removing its folder (Linux 4.18 on), without
     // user_subvol_rm_allowed.
@@ -89,10 +89,10 @@ fn writable(dir: &Path) {
     let _ = run("find", &[dir.as_os_str(), "-type".as_ref(), "d".as_ref(), "!".as_ref(), "-perm".as_ref(), "-u=rwx".as_ref(), "-exec".as_ref(), "chmod".as_ref(), "u+rwx".as_ref(), "{}".as_ref(), ";".as_ref()]);
 }
 
-/// Empties a project folder or a snapshot but for its marker: stopped part way, what is left still says whose it is.
+/// Empties a Briefsafe folder or a snapshot but for its marker: stopped part way, what is left still says whose it is.
 fn empty_but_marker(dir: &Path) -> Res<()> {
     writable(dir);
-    let data = dir.join(wb_core::roots::PROJECT_DATA);
+    let data = dir.join(wb_core::roots::BRIEFSAFE_DATA);
     let gone = |p: &Path| if fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) { fs::remove_dir_all(p) } else { fs::remove_file(p) };
     for e in fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
         if e.path() != data { gone(&e.path()).map_err(|x| format!("{}: {x}", e.path().display()))?; }
@@ -103,9 +103,9 @@ fn empty_but_marker(dir: &Path) -> Res<()> {
     Ok(())
 }
 
-/// The project a folder (or a snapshot of it) belongs to: its data root's marker (the id and when it was made).
+/// The Briefsafe a folder (or a snapshot of it) belongs to: its data root's marker (the id and when it was made).
 fn owner(dir: &Path) -> Option<serde_json::Value> {
-    let bytes = wb_core::beneath::read(dir, &Path::new(wb_core::roots::PROJECT_DATA).join(wb_core::roots::MARKER), 4096).ok()?;
+    let bytes = wb_core::beneath::read(dir, &Path::new(wb_core::roots::BRIEFSAFE_DATA).join(wb_core::roots::MARKER), 4096).ok()?;
     let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     v["id"].is_string().then(|| serde_json::json!({"id": v["id"], "made": v["made"]}))
 }
@@ -132,14 +132,14 @@ pub fn last_snapshot(dir: &Path) -> Option<i64> {
     fs::read_dir(snapshot_dir(dir)).ok()?.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).max()
 }
 
-/// The snapshots of a project folder, oldest first: subvolumes with a number for a name, never a link, of this
-/// project (one left beside a folder of the same name by an earlier project is not this one's to restore or prune).
+/// The snapshots of a Briefsafe folder, oldest first: subvolumes with a number for a name, never a link, of this
+/// Briefsafe (one left beside a folder of the same name by an earlier Briefsafe is not this one's to restore or prune).
 pub fn snapshots(dir: &Path) -> Vec<String> {
-    // A folder of no project has no snapshots of its own to tell apart.
+    // A folder of no Briefsafe has no snapshots of its own to tell apart.
     owner(dir).map(|mine| numbered(dir, &mine, true)).unwrap_or_default()
 }
 
-/// Subvolumes with a number for a name beside a folder, of the project `mine` (its id and made): read-only ones are
+/// Subvolumes with a number for a name beside a folder, of the Briefsafe `mine` (its id and made): read-only ones are
 /// its snapshots, writable ones snapshots whose delete stopped part way (made writable is where a delete begins).
 fn numbered(dir: &Path, mine: &serde_json::Value, ro: bool) -> Vec<String> {
     let at = snapshot_dir(dir);
@@ -161,10 +161,10 @@ pub fn snapshot(dir: &Path) -> Res<Taken> {
 }
 
 /// Keeps no more than 30 snapshots, deletes those left half deleted: what could not be deleted, said. Apart from
-/// `take`, so a project's container is paused only for the snapshot itself (deleting file by file can take minutes).
+/// `take`, so a Briefsafe's container is paused only for the snapshot itself (deleting file by file can take minutes).
 pub fn prune_old(dir: &Path) -> Option<String> { prune(dir, SNAPSHOT_LIMIT).err() }
 
-/// Deletes this project's snapshots whose delete stopped part way.
+/// Deletes this Briefsafe's snapshots whose delete stopped part way.
 fn left_over(dir: &Path) -> Res<()> {
     let Some(mine) = owner(dir) else { return Ok(()) };
     for name in numbered(dir, &mine, false) { delete_snapshot(&snapshot_dir(dir).join(&name)).map_err(|e| format!("snapshot {name} is left half deleted: {e}"))?; }
@@ -184,8 +184,8 @@ fn drop_empty(dir: &Path) {
 
 pub fn take(dir: &Path) -> Res<String> {
     if !is_subvolume(dir) { return Err(format!("no snapshot: {} is not a btrfs subvolume", dir.display())); }
-    // A snapshot holds an inner subvolume as an empty folder: it would not be the whole project.
-    if let Some(inner) = nested_subvolume(dir)? { return Err(format!("no snapshot: a subvolume is inside the project folder ({inner}), and a snapshot would not hold it")); }
+    // A snapshot holds an inner subvolume as an empty folder: it would not be the whole Briefsafe.
+    if let Some(inner) = nested_subvolume(dir)? { return Err(format!("no snapshot: a subvolume is inside the Briefsafe folder ({inner}), and a snapshot would not hold it")); }
     let at = snapshot_dir(dir);
     if fs::symlink_metadata(&at).is_ok_and(|m| !m.is_dir()) { return Err(format!("{} is not a folder", at.display())); }
     fs::create_dir_all(&at).map_err(|e| e.to_string())?;
@@ -219,7 +219,7 @@ pub fn size(dir: &Path) -> String {
 }
 
 /// What is mounted inside a folder (a network share, a USB disk): emptying the folder file by file would go into it
-/// and delete what is not the project's. From `/proc/self/mounts`, read as bytes (a path need not be UTF-8), whose
+/// and delete what is not the Briefsafe's. From `/proc/self/mounts`, read as bytes (a path need not be UTF-8), whose
 /// spaces and the like are octal (`\040`). Not read: an error, never taken for nothing mounted.
 pub fn mounts_inside(dir: &Path) -> Res<Vec<String>> {
     use std::os::unix::ffi::OsStrExt;
@@ -245,18 +245,18 @@ fn none_mounted(dir: &Path) -> Res<()> {
     if mounted.is_empty() { Ok(()) } else { Err(format!("nothing changed: something is mounted inside {} ({}); unmount it first", dir.display(), mounted.join(", "))) }
 }
 
-/// Deletes a project's snapshots and empties its folder but for its marker (the person confirmed). Stopped part way,
+/// Deletes a Briefsafe's snapshots and empties its folder but for its marker (the person confirmed). Stopped part way,
 /// the same call goes on from there; `remove_rest` then takes the marker and the folder.
 pub fn delete_all(dir: &Path) -> Res<()> {
     // Deleting a link would leave the data where it points.
     if fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) { return Err(format!("{} is a link: delete the folder it points to, not the link", dir.display())); }
     none_mounted(dir)?;
-    let mine = owner(dir).ok_or_else(|| format!("{} holds no project's data", dir.display()))?;
+    let mine = owner(dir).ok_or_else(|| format!("{} holds no Briefsafe's data", dir.display()))?;
     for name in numbered(dir, &mine, false).into_iter().chain(numbered(dir, &mine, true)) {
         delete_snapshot(&snapshot_dir(dir).join(&name)).map_err(|e| format!("snapshot {name} is left: {e}"))?;
     }
     drop_empty(dir);
-    // Only when empty: snapshots of an earlier project of the same folder name are not this one's.
+    // Only when empty: snapshots of an earlier Briefsafe of the same folder name are not this one's.
     let _ = fs::remove_dir(snapshot_dir(dir));
     empty_but_marker(dir)
 }
@@ -304,7 +304,7 @@ fn nested_subvolume(dir: &Path) -> Res<Option<String>> {
 pub struct Restored { pub before: String, pub warning: Option<String> }
 
 /// Puts the folder back as it was at snapshot `name`. The state now is kept first as a snapshot of its own.
-/// Nothing may be working in the folder: the host's conversation restores, after the project's ones stopped.
+/// Nothing may be working in the folder: the host's conversation restores, after the Briefsafe's ones stopped.
 pub fn restore(dir: &Path, name: &str) -> Res<Restored> { restore_keeping(dir, name, SNAPSHOT_LIMIT) }
 
 fn restore_keeping(dir: &Path, name: &str, limit: usize) -> Res<Restored> {
@@ -312,9 +312,9 @@ fn restore_keeping(dir: &Path, name: &str, limit: usize) -> Res<Restored> {
     if !snapshots(dir).iter().any(|n| n == name) { return Err(format!("no snapshot {name}")); }
     let using = busy(dir)?;
     if !using.is_empty() {
-        return Err(format!("programs work in the project folder (process ids {using}): stop them, then restore from outside the folder"));
+        return Err(format!("programs work in the Briefsafe folder (process ids {using}): stop them, then restore from outside the folder"));
     }
-    if let Some(inner) = nested_subvolume(dir)? { return Err(format!("a subvolume is inside the project folder ({inner}): a snapshot does not hold its contents, so it is not restored")); }
+    if let Some(inner) = nested_subvolume(dir)? { return Err(format!("a subvolume is inside the Briefsafe folder ({inner}): a snapshot does not hold its contents, so it is not restored")); }
     // The old folder is deleted after the swap: file by file it would go into what is mounted there.
     none_mounted(dir)?;
     // Pruned only after: at the limit, the snapshot to go back to can be the oldest.
@@ -331,7 +331,7 @@ fn restore_keeping(dir: &Path, name: &str, limit: usize) -> Res<Restored> {
     // A vault keeps the key file it has now, put in before the swap: its key (in the keyring) may have been changed
     // since the snapshot, and the data's own key, the recovery key, never changes, so today's file opens the restored
     // data. Not put in: nothing is swapped. (gocryptfs leaves it read-only: replaced, not written over.)
-    let conf = Path::new(wb_core::roots::PROJECT_DATA).join("gocryptfs.conf");
+    let conf = Path::new(wb_core::roots::BRIEFSAFE_DATA).join("gocryptfs.conf");
     // Only a vault's (the snapshot has one too), and only a plain file: never through a link to somewhere else.
     let plain = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file())
         && fs::symlink_metadata(p.parent().unwrap_or(p)).is_ok_and(|m| m.file_type().is_dir());
@@ -395,7 +395,7 @@ mod tests {
             assert_eq!(snapshots(&dir).len(), 5);
             assert_eq!(prune(&dir, 1).unwrap().len(), 3);
             assert_eq!(prune(&dir, 1).unwrap().len(), 1);
-            // Another project's snapshot beside it stays, read-only or writable (a subvolume made writable here).
+            // Another Briefsafe's snapshot beside it stays, read-only or writable (a subvolume made writable here).
             let other = snapshot_dir(&dir).join("7");
             btrfs(&["subvolume".as_ref(), "create".as_ref(), other.as_os_str()]).unwrap();
             fs::create_dir_all(other.join(".whaybench")).unwrap();
@@ -463,7 +463,7 @@ mod tests {
             return;
         }
         eprintln!("btrfs: snapshots checked");
-        // A project's folder: its marker says whose its snapshots are.
+        // A Briefsafe's folder: its marker says whose its snapshots are.
         let mark = |id: &str| { fs::create_dir_all(dir.join(".whaybench")).unwrap(); fs::write(dir.join(".whaybench/briefsafe.json"), format!(r#"{{"id":"{id}","made":"1"}}"#)).unwrap(); };
         mark("t");
         // A vault: its key file is in every snapshot.
@@ -486,8 +486,8 @@ mod tests {
         assert_eq!(fs::read_to_string(snapshot_dir(&dir).join(&before).join("src/main.rs")).unwrap(), "changed", "the state before is kept");
         fs::write(dir.join("new"), "x").unwrap();
         assert!(restore(&dir, "1").is_err(), "a link is not a snapshot");
-        // Snapshots of another project left beside a folder of the same name are not this one's, nor any of a folder
-        // that is no project's.
+        // Snapshots of another Briefsafe left beside a folder of the same name are not this one's, nor any of a folder
+        // that is no Briefsafe's.
         mark("up");
         assert!(snapshots(&dir).is_empty() && restore(&dir, &first).is_err());
         fs::remove_dir_all(dir.join(".whaybench")).unwrap();

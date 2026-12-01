@@ -1,6 +1,6 @@
 //! The answer panel said stuck by a hook (`wb_core::ask::stuck_panel`): each root's ask folder watched by inotify in
-//! the event loop, the host's and each open project's (whose hooks may run in a container that sees no process of the
-//! host). Watched again when a project opens or closes (a link made or removed in cache/open). Nothing is looked for
+//! the event loop, the host's and each open Briefsafe's (whose hooks may run in a container that sees no process of the
+//! host). Watched again when a Briefsafe opens or closes (a link made or removed in cache/open). Nothing is looked for
 //! on a clock: `sync` does nothing until a watch has said something changed.
 
 use std::{os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd}, path::Path};
@@ -55,7 +55,7 @@ impl AskWatch {
         self.armed = true;
         for t in self.tokens.drain(..) { handle.remove(t); }
         let host = state.data.clone();
-        // Projects opening and closing: the roots to watch change.
+        // Briefsafes opening and closing: the roots to watch change.
         self.watch(handle, &host.cache().join("open"), None);
         for r in wb_core::roots::all_of(&host) { self.watch(handle, &r.cache().join("ask"), Some(r.root.clone())); }
     }

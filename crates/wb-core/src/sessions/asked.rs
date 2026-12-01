@@ -27,7 +27,7 @@ pub fn read(d: &Data, id: &str, tab: &str) -> Option<(i64, Became)> {
 
 /// Notes it, unless a later request to the same conversation from the same tab is noted already.
 pub fn note(d: &Data, id: &str, tab: &str, left: i64, became: Became) {
-    // Known here only: nothing of a closed project's conversation is noted in the host's root.
+    // Known here only: nothing of a closed Briefsafe's conversation is noted in the host's root.
     if !plain_id(id) || crate::roots::known_session(d, id).is_none() { return; }
     let Some(f) = file(d, id, tab) else { return };
     if read(d, id, tab).is_some_and(|(l, _)| l > left) { return; }

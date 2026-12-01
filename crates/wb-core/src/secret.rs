@@ -3,10 +3,10 @@
 //! nobody sees, so every call has a time limit.
 use std::{collections::HashMap, time::Duration};
 
-/// The long-lived Claude Code token (`claude setup-token`) the project containers' agents sign in with.
+/// The long-lived Claude Code token (`claude setup-token`) the Briefsafe containers' agents sign in with.
 pub const CLAUDE_TOKEN: &str = "claude-token";
 /// How the keyring's own tools name it.
-pub const CLAUDE_TOKEN_LABEL: &str = "Whaybench: Claude Code token for project containers";
+pub const CLAUDE_TOKEN_LABEL: &str = "Whaybench: Claude Code token for Briefsafe containers";
 
 /// Whether text looks like a token from `claude setup-token`: `sk-ant-`, then only letters, digits, `-` and `_`.
 pub fn claude_token_shaped(t: &str) -> bool {

@@ -21,16 +21,16 @@ fn seen_file(data: &Path, id: &str) -> PathBuf { dir(data).join(format!("{id}.se
 const SEEN_MS: i64 = 4000;
 
 /// The answer panel says it is open by holding a lock (flock) on a file of each root while it runs: no writing on a
-/// clock, and gone with the panel however it ends. A project's hook may run in its container, in its own process space,
+/// clock, and gone with the panel however it ends. A Briefsafe's hook may run in its container, in its own process space,
 /// where the lock still shows. A vault's lock is beside it, not in it: a file held open there would keep the vault
 /// from closing. Without a live answer panel an ask goes to the terminal at once.
 fn beside(root: &Path) -> PathBuf { root.with_extension("answer-panel") }
 
-/// Takes the locks for the host and each open project, and lets go of those of projects that closed.
+/// Takes the locks for the host and each open Briefsafe, and lets go of those of Briefsafes that closed.
 pub fn panel_alive(host: &crate::paths::Data) {
     use std::{collections::HashMap, sync::Mutex};
     static HELD: Mutex<Option<HashMap<PathBuf, HashMap<PathBuf, fs::File>>>> = Mutex::new(None);
-    // Where its folder is made: the host's, a vault's runtime folder, an open project's data where it rests (never
+    // Where its folder is made: the host's, a vault's runtime folder, an open Briefsafe's data where it rests (never
     // through the link of its open place, which may go meanwhile and leave a real folder in the way of the next open).
     let mut want: Vec<(PathBuf, Option<PathBuf>)> = vec![(panel_file(&host.root), Some(dir(&host.root)))];
     for st in crate::roots::stubs(host).into_iter().filter(|s| s.open()) {
@@ -94,12 +94,12 @@ fn new_id(sid: &str) -> String {
 /// Asks still waiting, oldest first: one a hook waits on while its process lives (no longer than the hooks'
 /// timeout, so a reused process number shows nothing), or one answered by a prompt. Only well-formed ids.
 pub fn pending(data: &Path) -> Vec<Value> {
-    let foreign = crate::roots::is_project_root(&crate::paths::Data::new(data.to_path_buf()));
+    let foreign = crate::roots::is_briefsafe_root(&crate::paths::Data::new(data.to_path_buf()));
     let mut out: Vec<Value> = crate::paths::list_dir(&dir(data)).into_iter()
         .filter(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".json") && !n.ends_with(".answer.json")))
         .filter_map(|f| read_json(&f, Value::Null).ok())
         .filter(|r| r["id"].as_str().is_some_and(|i| valid_id(i).is_ok()) && r["session"].as_str().is_some_and(|s| safe_id(s).is_ok()))
-        // A project's hook may run in its own process namespace: its number says nothing here, the time limit holds.
+        // A Briefsafe's hook may run in its own process namespace: its number says nothing here, the time limit holds.
         .filter(|r| r["via"] == "prompt" || ((foreign || r["pid"].as_u64().is_some_and(|p| Path::new(&format!("/proc/{p}")).exists()))
             && now_ms() - r["at"].as_i64().unwrap_or(0) < WAIT_MS + 10_000))
         // Answered, and the hook has not taken it yet.
@@ -109,16 +109,16 @@ pub fn pending(data: &Path) -> Vec<Value> {
     out
 }
 
-/// Asks waiting in every root a caller sees (the host's and the open projects'), oldest first.
+/// Asks waiting in every root a caller sees (the host's and the open Briefsafes'), oldest first.
 pub fn pending_all(d: &crate::paths::Data) -> Vec<Value> {
-    // An ask counts only in the root its session is in: a project cannot ask in the name of a host conversation.
+    // An ask counts only in the root its session is in: a Briefsafe cannot ask in the name of a host conversation.
     let mine = |r: &crate::paths::Data, a: &Value| a["session"].as_str().and_then(|s| crate::roots::known_session(d, s)).is_some_and(|k| k.root == r.root);
     let mut out: Vec<Value> = crate::roots::all_of(d).iter().flat_map(|r| pending(&r.root).into_iter().filter(|a| mine(r, a)).collect::<Vec<_>>()).collect();
     out.sort_by_key(|r| r["at"].as_i64().unwrap_or(0));
     out
 }
 
-/// The data root an ask was written in, where its answer goes. None: it is gone (answered, or its project closed),
+/// The data root an ask was written in, where its answer goes. None: it is gone (answered, or its Briefsafe closed),
 /// and the answer goes nowhere.
 pub fn root_of(d: &crate::paths::Data, id: &str) -> Option<std::path::PathBuf> {
     crate::roots::all_of(d).into_iter().map(|r| r.root).find(|r| crate::paths::is_file(&request_file(r, id)))
@@ -127,7 +127,7 @@ pub fn root_of(d: &crate::paths::Data, id: &str) -> Option<std::path::PathBuf> {
 /// Whether a question of this session is held for the person, to be answered by a prompt.
 pub fn held(data: &Path, sid: &str) -> bool { pending(data).iter().any(|r| r["via"] == "prompt" && r["session"] == sid) }
 
-/// `answer` in the root the ask is in; an ask gone meanwhile (its project closed) takes no answer.
+/// `answer` in the root the ask is in; an ask gone meanwhile (its Briefsafe closed) takes no answer.
 pub fn answer_in(d: &crate::paths::Data, id: &str, decision: &str, answers: &Value) -> Result<()> {
     match root_of(d, id) { Some(r) => answer(&r, id, decision, answers), None => Err("the question is no longer asked".into()) }
 }
@@ -146,7 +146,7 @@ pub fn answer(data: &Path, id: &str, decision: &str, answers: &Value) -> Result<
 /// Takes one ask away, answered or not.
 pub fn clear(data: &Path, id: &str) {
     let Ok(id) = valid_id(id) else { return };
-    // In a project, the entries themselves: never what a link left there points to.
+    // In a Briefsafe, the entries themselves: never what a link left there points to.
     let _ = crate::paths::remove_file(&request_file(data, id));
     let _ = crate::paths::remove_file(&answer_file(data, id));
     let _ = crate::paths::remove_file(&seen_file(data, id));
@@ -177,7 +177,7 @@ fn ping_file(data: &Path, id: &str) -> PathBuf { dir(data).join(format!("{id}.pi
 fn seen(data: &Path, id: &str, word: &str) -> bool { fs::read_to_string(seen_file(data, id)).is_ok_and(|t| t == word) }
 
 /// The panel did not read an ask in time: it holds its lock but does not run. Said in this root's ask folder, the
-/// one place every hook can write and Whaybench sees (a project's hook may run in a container that sees no process of
+/// one place every hook can write and Whaybench sees (a Briefsafe's hook may run in a container that sees no process of
 /// the host): `stuck` holds the number of the panel holding the lock. Whaybench, which started that panel, ends it and
 /// starts it again the way it was started; the ask goes to the terminal.
 fn stuck(data: &Path) {

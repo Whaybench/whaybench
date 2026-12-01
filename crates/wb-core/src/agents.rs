@@ -49,12 +49,12 @@ pub struct Agent {
     pub ready: Option<String>,
     pub busy: Option<String>,
     pub usage: Option<String>,
-    /// Arguments that sign the agent in where it has no browser (a Briefsafe project's container), and the page the
+    /// Arguments that sign the agent in where it has no browser (a Briefsafe's container), and the page the
     /// person opens for it.
     #[serde(default)]
     pub login: Vec<String>,
     /// A command (program, then its arguments) run before each conversation tab starts the agent, where the tab runs
-    /// it (on the host or in a project's container); `{addon}` is the add-on's folder there. Antigravity installs its
+    /// it (on the host or in a Briefsafe's container); `{addon}` is the add-on's folder there. Antigravity installs its
     /// plugin with it, and in a container leaves agy's own sandbox out (it cannot start there).
     #[serde(default)]
     setup: Vec<String>,
@@ -131,13 +131,13 @@ fn line_of(data: &Path, sid: &str, name: &str, max: usize) -> String {
 const LINE_TITLE: usize = 60;
 const TAB_TITLE: usize = 24;
 
-/// Where a project's container finds the host's agent add-ons.
+/// Where a Briefsafe's container finds the host's agent add-ons.
 pub const ENV_ADDONS: &str = "WHAYBENCH_AGENT_ADDONS";
 pub const ADDONS_IN_CONTAINER: &str = "/opt/whaybench/agents";
 
 pub fn load(data: &Path, id: &str) -> Result<Agent> {
     if id == CLAUDE || !crate::addons::valid_id(id) { return Err(format!("not an agent add-on: {id}").into()); }
-    // In a project's container the host's add-ons are mounted read-only apart from the project's data (`ADDONS_IN_CONTAINER`).
+    // In a Briefsafe's container the host's add-ons are mounted read-only apart from the Briefsafe's data (`ADDONS_IN_CONTAINER`).
     // Only inside a container (podman's /run/.containerenv): on the host the add-ons are the data folder's, checked.
     let in_container = Path::new("/run/.containerenv").exists();
     let base = std::env::var_os(ENV_ADDONS).filter(|v| in_container && !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| data.join("addons/agents"));
@@ -201,7 +201,7 @@ impl Agent {
 
     /// The program's arguments with `{exe}`, `{data}` and `{hook}` filled in as the templates have them: a setting that
     /// names Whaybench's program or data folder (an agent's permission for them) differs from one install to the next.
-    /// `{addon}` is the add-on's folder where the agent runs (in a project's container, where the host's are mounted).
+    /// `{addon}` is the add-on's folder where the agent runs (in a Briefsafe's container, where the host's are mounted).
     pub fn fill_args(&self, args: Vec<String>, exe: &Path, data: &Path, addon: &Path) -> Result<Vec<String>> {
         let fill = Fill { exe: exe.to_str().ok_or("command path is not UTF-8")?, data: data.to_str().ok_or("data path is not UTF-8")?, hook: format!("{} hook {}", shell_quote(exe)?, self.id) };
         let addon = addon.to_str().ok_or("add-on path is not UTF-8")?;

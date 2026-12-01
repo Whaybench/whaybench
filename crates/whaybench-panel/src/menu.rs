@@ -111,9 +111,9 @@ pub(crate) fn session_args(d: &Data, rest: &[&str]) -> Vec<String> {
 
 fn new_tab_with_map(d: &Data, agent: &str) {
     let Some(s) = sessions::target(d) else { return status::say(d, wb_core::i18n::t("new-tab-keep-map-not-opened"), 6) };
-    // A project's conversation: the new one is in that project too (its map stays there).
+    // A Briefsafe's conversation: the new one is in that Briefsafe too (its map stays there).
     let mut args = session_args(d, &["new", "--agent", agent, &s]);
-    if let (Some(p), Some(i)) = (wb_core::roots::Roots::new(d.clone()).project_of(&s), args.iter().position(|a| a == "new")) { args.splice(i + 1..i + 1, ["--project".to_string(), p]); }
+    if let (Some(p), Some(i)) = (wb_core::roots::Roots::new(d.clone()).briefsafe_of(&s), args.iter().position(|a| a == "new")) { args.splice(i + 1..i + 1, ["--briefsafe".to_string(), p]); }
     ctl(d, args);
 }
 
@@ -204,7 +204,7 @@ fn panel_menu(d: &Data, k: &Maker) -> gio::Menu {
     toggle(wb_core::i18n::t("files"), "dev.whaybench.files", Some(panel_command("files")));
     toggle(wb_core::i18n::t("answer"), "dev.whaybench.answer", Some(panel_command("answer")));
     toggle(wb_core::i18n::t("input"), "dev.whaybench.input", Some(panel_command("input")));
-    toggle(wb_core::i18n::t("project"), "dev.whaybench.project", Some(panel_command("project")));
+    toggle(wb_core::i18n::t("briefsafe"), "dev.whaybench.briefsafe", Some(panel_command("briefsafe")));
     toggle(wb_core::i18n::t("notify"), "dev.whaybench.notify", Some(panel_command("notify")));
     // The first view cannot be closed: its line only brings it up.
     { let d2 = d.clone(); k.check(&sec, wb_core::i18n::t("view-2"), true, move || status::focus_app(&d2, view::VIEW_APP)); }

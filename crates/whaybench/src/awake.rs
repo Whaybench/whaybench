@@ -65,7 +65,7 @@ fn enabled(d: &Data) -> bool {
 /// When Claude Code lists no session at all (it could not be asked), each is taken as running.
 fn claude_runs(d: &Data, id: &str) -> bool {
     let addon = sessions::record_of(d, id).is_some_and(|r| r["agent"].as_str().is_some());
-    // (`alive`: a project's Claude Code is in its container, not in the host's list.)
+    // (`alive`: a Briefsafe's Claude Code is in its container, not in the host's list.)
     addon || sessions::agents().is_empty() || sessions::alive(d, id)
 }
 

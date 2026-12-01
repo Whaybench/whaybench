@@ -34,8 +34,8 @@ struct V {
     link: Link,
     /// The session whose views are here; none for a view held on one thing, or when no session is chosen.
     followed: Option<String>,
-    /// The followed session is a project's: its pages leave the panel when the project closes.
-    of_project: bool,
+    /// The followed session is a Briefsafe's: its pages leave the panel when the Briefsafe closes.
+    of_briefsafe: bool,
     /// Files the host itself asked this view to show: shown whatever the view follows.
     own: std::collections::HashSet<String>,
     hist: History,
@@ -74,10 +74,10 @@ fn text_page(d: &Data, path: &str) -> Option<String> {
     let low = path.to_lowercase();
     let shown_as_is = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".html", ".htm", ".mp4", ".webm", ".pdf"];
     if view::is_web(path) || shown_as_is.iter().any(|e| low.ends_with(e)) { return None; }
-    // Regular files only, without waiting on a pipe, the first 2 MB (a project's files are its agents' to make).
-    // A file of a project's folder is read beneath the folder, no link on the way: it may have become one since it
+    // Regular files only, without waiting on a pipe, the first 2 MB (a Briefsafe's files are its agents' to make).
+    // A file of a Briefsafe's folder is read beneath the folder, no link on the way: it may have become one since it
     // was checked.
-    let in_folder = wb_core::roots::project_root_of(d, Path::new(path)).and_then(|st| {
+    let in_folder = wb_core::roots::briefsafe_root_of(d, Path::new(path)).and_then(|st| {
         let folder = std::fs::canonicalize(&st.folder).ok()?;
         Some((Path::new(path).strip_prefix(&folder).ok()?.to_path_buf(), folder))
     });
@@ -88,8 +88,8 @@ fn text_page(d: &Data, path: &str) -> Option<String> {
     let bytes = match read { Ok(b) => b, Err(e) => return Some(wrapped(d, path, &wb_core::i18n::f("read-failed-3", &[("a1", (escape(&e.to_string())).to_string())]))) };
     let text = String::from_utf8_lossy(&bytes[..bytes.len().min(2_000_000)]).to_string();
     if low.ends_with(".md") || low.ends_with(".markdown") {
-        // A project's own HTML in its Markdown is shown as text: it could name files outside the project.
-        let raw = if wb_core::beneath::split(Path::new(path)).is_some() || wb_core::roots::project_root_of(d, Path::new(path)).is_some() { web::RawHtml::AsText } else { web::RawHtml::Kept };
+        // A Briefsafe's own HTML in its Markdown is shown as text: it could name files outside the Briefsafe.
+        let raw = if wb_core::beneath::split(Path::new(path)).is_some() || wb_core::roots::briefsafe_root_of(d, Path::new(path)).is_some() { web::RawHtml::AsText } else { web::RawHtml::Kept };
         return Some(wrapped(d, path, &web::markdown(&text, raw)));
     }
     Some(wrapped(d, path, &format!("<pre>{}</pre>", escape(&text))))
@@ -139,7 +139,7 @@ fn write_taken(v: &V) {
 /// Keeps a copy of a picture in the history, so the next one does not overwrite it; relative links still lead to where
 /// it was written.
 fn keep_picture(v: &V, path: &Path) -> Option<String> {
-    // In a project's open place read without following a link its agents left (`beneath`).
+    // In a Briefsafe's open place read without following a link its agents left (`beneath`).
     let page = wb_core::paths::read_text(path).ok()?;
     let base = format!("<base href=\"{}/\">", file_uri(&path.parent()?.to_string_lossy()));
     let page = if page.contains("<head>") { page.replacen("<head>", &format!("<head>{base}"), 1) } else { format!("{base}{page}") };
@@ -151,32 +151,32 @@ fn keep_picture(v: &V, path: &Path) -> Option<String> {
 
 /// A file in a temporary folder will be gone one day, and with it what this session showed: the history keeps a copy.
 /// Elsewhere the file itself is shown, as it is now.
-/// The project of the session this view follows, if it is one's.
-fn project_followed(v: &V) -> Option<wb_core::roots::Stub> {
-    let id = wb_core::roots::Roots::new(v.d.clone()).project_of(v.followed.as_deref()?)?;
+/// The Briefsafe of the session this view follows, if it is one's.
+fn briefsafe_followed(v: &V) -> Option<wb_core::roots::Stub> {
+    let id = wb_core::roots::Roots::new(v.d.clone()).briefsafe_of(v.followed.as_deref()?)?;
     wb_core::roots::stubs(&v.d).into_iter().find(|st| st.id == id)
 }
 
-/// Whether a project's view may show this: a web page (http, https), or a file whose real path is in the project.
-fn in_project(s: &wb_core::roots::Stub, path: &str) -> bool {
+/// Whether a Briefsafe's view may show this: a web page (http, https), or a file whose real path is in the Briefsafe.
+fn in_briefsafe(s: &wb_core::roots::Stub, path: &str) -> bool {
     if path.starts_with("http://") || path.starts_with("https://") { return true; }
     let Ok(real) = std::fs::canonicalize(path.strip_prefix("file://").unwrap_or(path)) else { return false };
     [s.folder.clone(), s.stored().root].iter().filter_map(|r| std::fs::canonicalize(r).ok()).any(|r| real.starts_with(r))
         // Never where the data rests in its folder (a vault's encrypted files and key file): it is shown at its open place.
-        && !std::fs::canonicalize(s.folder.join(wb_core::roots::PROJECT_DATA)).is_ok_and(|r| real.starts_with(&r) && !s.stored().root.starts_with(&r))
+        && !std::fs::canonicalize(s.folder.join(wb_core::roots::BRIEFSAFE_DATA)).is_ok_and(|r| real.starts_with(&r) && !s.stored().root.starts_with(&r))
 }
 
 /// `own`: a request of the host's (this view's own, which only the host can leave): shown wherever it is, as the host
-/// may give a project's view anything (spec 3.22: host -> project is allowed).
+/// may give a Briefsafe's view anything (spec 3.22: host -> Briefsafe is allowed).
 fn lasting(v: &V, path: &str, own: bool) -> Option<String> {
     let p = Path::new(path);
-    // A project session's request opens only what is in the project (its folder or its data), by real path: never a
+    // A Briefsafe session's request opens only what is in the Briefsafe (its folder or its data), by real path: never a
     // host file named through `..`, a link or a file:// address (spec 3.22).
-    if let Some(s) = project_followed(v).filter(|_| !own) {
+    if let Some(s) = briefsafe_followed(v).filter(|_| !own) {
         if path.starts_with("http://") || path.starts_with("https://") { return Some(path.to_string()); }
         let path = path.strip_prefix("file://").unwrap_or(path);
         let real = std::fs::canonicalize(path).ok()?;
-        if !in_project(&s, path) { wb_core::log::warn("view", "request refused", "a project's view asked for a path outside the project", &[("project", s.id.clone())]); return None; }
+        if !in_briefsafe(&s, path) { wb_core::log::warn("view", "request refused", "a Briefsafe's view asked for a path outside the Briefsafe", &[("briefsafe", s.id.clone())]); return None; }
         if let Ok(rel) = real.strip_prefix(std::fs::canonicalize(s.stored().root).ok()?) {
             // Only a page is kept as one; a text or a picture is shown from where it is.
             let low = path.to_lowercase();
@@ -186,23 +186,23 @@ fn lasting(v: &V, path: &str, own: bool) -> Option<String> {
         return Some(real.to_string_lossy().to_string());
     }
     if view::is_web(path) || !p.is_file() || !(p.starts_with("/tmp") || p.starts_with(std::env::temp_dir())) { return Some(path.to_string()); }
-    // A project's file (its folder may be under /tmp) is shown where it is, never copied into a list.
-    if wb_core::beneath::split(p).is_some() || wb_core::roots::project_root_of(&v.d, p).is_some() { return Some(path.to_string()); }
+    // A Briefsafe's file (its folder may be under /tmp) is shown where it is, never copied into a list.
+    if wb_core::beneath::split(p).is_some() || wb_core::roots::briefsafe_root_of(&v.d, p).is_some() { return Some(path.to_string()); }
     let low = path.to_lowercase();
     if low.ends_with(".html") || low.ends_with(".htm") { return Some(keep_picture(v, p).unwrap_or_else(|| path.to_string())); }
     let name = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_nanos()).unwrap_or(0);
     let copy = v.hist.dir.join(format!("{name}-{}", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
-    // Written as the other copies are (the list's folder may be a project's): never through a link.
+    // Written as the other copies are (the list's folder may be a Briefsafe's): never through a link.
     let kept = std::fs::read(p).ok().is_some_and(|b| wb_core::paths::create_dir_all(&v.hist.dir).is_ok() && wb_core::paths::write_atomic(&copy, b).is_ok());
     Some(if kept { copy.to_string_lossy().to_string() } else { path.to_string() })
 }
 
-/// A page not given to a tool of the host (read, a picture of the view): a project's page, a file of a project's folder
+/// A page not given to a tool of the host (read, a picture of the view): a Briefsafe's page, a file of a Briefsafe's folder
 /// (a pinned view may show one), a recovery key page. The file is the one the address names, %-escapes decoded.
 fn protected(v: &V) -> bool {
     let url = v.hist.current().map(|c| c.0.clone()).unwrap_or_default();
     let file = view::local_path(&url);
-    v.of_project || wb_core::beneath::split(&file).is_some() || wb_core::roots::project_root_of(&v.d, &file).is_some()
+    v.of_briefsafe || wb_core::beneath::split(&file).is_some() || wb_core::roots::briefsafe_root_of(&v.d, &file).is_some()
         || wb_core::vault::is_recovery_page(&file.to_string_lossy())
 }
 
@@ -217,8 +217,8 @@ fn display(v: &V) {
     // The pages drawn here paint their own background, or leave it to a see-through panel.
     v.web.set_background_color(&gtk::gdk::RGBA::TRANSPARENT);
     match v.hist.current() {
-        // Checked again when shown: a file of the project may have become a link to a host file since.
-        Some((path, _)) if !wb_core::vault::is_recovery_page(path) && !v.own.contains(path) && project_followed(v).is_some_and(|s| !in_project(&s, path)) => {
+        // Checked again when shown: a file of the Briefsafe may have become a link to a host file since.
+        Some((path, _)) if !wb_core::vault::is_recovery_page(path) && !v.own.contains(path) && briefsafe_followed(v).is_some_and(|s| !in_briefsafe(&s, path)) => {
             v.web.load_html(&format!("<!doctype html><meta charset='utf-8'><style>{}</style>", page_style(&v.d)), None);
             v.place.set_text("");
         }
@@ -289,12 +289,12 @@ fn incoming(v: &mut V) -> bool {
     came
 }
 
-/// A project session's file that a terminal shows (a log, an archive): the terminal is opened here, the program in it
-/// runs where the project's programs run and see the file.
+/// A Briefsafe session's file that a terminal shows (a log, an archive): the terminal is opened here, the program in it
+/// runs where the Briefsafe's programs run and see the file.
 fn viewer(v: &V, request: &Value) {
-    let Some(s) = project_followed(v) else { return };
+    let Some(s) = briefsafe_followed(v) else { return };
     let Some(argv) = viewer_argv(&s, wb_core::container::opened_isolated(&s), request) else { return };
-    if let Err(e) = view::terminal(&v.d, &argv) { record::warn("view", "terminal not opened", &e.to_string(), &[("project", s.id.clone())]); }
+    if let Err(e) = view::terminal(&v.d, &argv) { record::warn("view", "terminal not opened", &e.to_string(), &[("briefsafe", s.id.clone())]); }
 }
 
 fn viewer_argv(s: &wb_core::roots::Stub, isolated: bool, request: &Value) -> Option<Vec<String>> {
@@ -307,8 +307,8 @@ fn viewer_argv(s: &wb_core::roots::Stub, isolated: bool, request: &Value) -> Opt
 fn switch(v: &mut V) {
     v.followed = session_now(v);
     if let Link::Target(p, t) = &v.link {
-        // A pinned page follows no session (a pinned file of a project is protected by its path).
-        v.of_project = false;
+        // A pinned page follows no session (a pinned file of a Briefsafe is protected by its path).
+        v.of_briefsafe = false;
         v.hist = History::only(p, t);
         display(v);
         return;
@@ -318,9 +318,9 @@ fn switch(v: &mut V) {
         for old in sessions::moved_from(&v.d, &now) { view::session_moved(&v.d, &old, &now); }
     }
     v.hist = History::load(view::history_dir(&v.d, &v.name, v.followed.as_deref()));
-    // A project's list is its agents' to write: only what it may show is kept.
-    if let Some(s) = project_followed(v) { let own = v.own.clone(); v.hist.items.retain(|(p, _)| own.contains(p) || in_project(&s, p)); v.hist.pos = v.hist.items.len().saturating_sub(1); }
-    v.of_project = v.followed.is_some() && project_followed(v).is_some();
+    // A Briefsafe's list is its agents' to write: only what it may show is kept.
+    if let Some(s) = briefsafe_followed(v) { let own = v.own.clone(); v.hist.items.retain(|(p, _)| own.contains(p) || in_briefsafe(&s, p)); v.hist.pos = v.hist.items.len().saturating_sub(1); }
+    v.of_briefsafe = v.followed.is_some() && briefsafe_followed(v).is_some();
     v.seen = read_taken(v);
     incoming(v);
     display(v);
@@ -328,7 +328,7 @@ fn switch(v: &mut V) {
 
 fn bind(s: &Shared, link: Link) {
     let mut v = s.borrow_mut();
-    // The kind of link only: a page's path and title (a project's) stay out of the log.
+    // The kind of link only: a page's path and title (a Briefsafe's) stay out of the log.
     let kind = match &link { Link::Follow => "follow".to_string(), Link::Session(s) => format!("session {s}"), Link::Target(..) => "page".to_string() };
     record::decide("view", "link changed", "the person chose it in the menu", &[("view", v.name.clone()), ("link", kind)]);
     view::set_view(&v.d, &v.name.clone(), &link);
@@ -365,8 +365,8 @@ fn link_menu(s: &Shared) {
         add(&others, &session_label(&v.d, &id, 30), Link::Session(id));
     }
     menu.append_submenu(Some(wb_core::i18n::t("other-session")), &others);
-    // A project's page is not pinned: a pin is kept on the host and outlives the project's log out.
-    if let Some((p, t)) = v.hist.current().filter(|_| !v.of_project && !protected(&v)) {
+    // A Briefsafe's page is not pinned: a pin is kept on the host and outlives the Briefsafe's log out.
+    if let Some((p, t)) = v.hist.current().filter(|_| !v.of_briefsafe && !protected(&v)) {
         add(&menu, &wb_core::i18n::f("pinned-view-3", &[("a1", (t.chars().take(24).collect::<String>()).to_string())]), Link::Target(p.clone(), t.clone()));
     }
     let pop = gtk::PopoverMenu::from_model_full(&menu, gtk::PopoverMenuFlags::NESTED);
@@ -399,7 +399,7 @@ fn answer_read(v: &V, all: bool, reply: String) {
     let url = v.hist.current().map(|c| c.0.clone()).unwrap_or_default();
     let link = view::link_note(&v.d, &v.link, v.followed.as_deref());
     let d = v.d.clone();
-    // Asked from the host: a project's page is not read out to it (spec 3.22: project -> host is blocked).
+    // Asked from the host: a Briefsafe's page is not read out to it (spec 3.22: Briefsafe -> host is blocked).
     if protected(v) {
         write_reply(&d, &reply, &json!({"url": "", "title": "", "selected": [], "text": [wb_core::i18n::t("briefsafe-view-not-read")], "link": link}));
         return;
@@ -442,7 +442,7 @@ fn tick(s: &Shared) {
                     retitle(&v);
                 } else {
                     let Some(kept) = lasting(&v, p, true) else { continue };
-                    // The host's own choice: shown whatever the view follows (host -> project is allowed).
+                    // The host's own choice: shown whatever the view follows (host -> Briefsafe is allowed).
                     v.own.insert(kept.clone());
                     v.hist.push(&kept, &title_for(p));
                 }
@@ -469,11 +469,11 @@ fn tick(s: &Shared) {
         if !first && own { display(&v); }
     }
     let now = session_now(&v);
-    let project_of = |s: Option<&str>| s.is_some_and(|s| wb_core::roots::Roots::new(d.clone()).project_of(s).is_some());
-    // A page in a project's open place, the project closed since (its file differences, a page held on its own).
-    // And a file of a project's folder whose project is closed now.
+    let briefsafe_of = |s: Option<&str>| s.is_some_and(|s| wb_core::roots::Roots::new(d.clone()).briefsafe_of(s).is_some());
+    // A page in a Briefsafe's open place, the Briefsafe closed since (its file differences, a page held on its own).
+    // And a file of a Briefsafe's folder whose Briefsafe is closed now.
     let closed = |p: &str| { let f = view::local_path(p); wb_core::beneath::split(&f).is_some_and(|(r, _)| std::fs::symlink_metadata(&r).is_err())
-        || wb_core::roots::project_root_of(&d, &f).is_some_and(|st| !st.open()) };
+        || wb_core::roots::briefsafe_root_of(&d, &f).is_some_and(|st| !st.open()) };
     if v.hist.items.iter().any(|(p, _)| closed(p)) || matches!(&v.link, Link::Target(p, _) if closed(p)) {
         if matches!(v.link, Link::Target(..)) { v.link = Link::Follow; view::set_view(&d, &name, &v.link); }
         // The followed session's own list again (what of it is gone falls out), not an empty one with no folder.
@@ -483,18 +483,18 @@ fn tick(s: &Shared) {
         display(&v);
         retitle(&v);
     }
-    // The followed session's project closed, or opened again under the same session: its own list, in its own root
+    // The followed session's Briefsafe closed, or opened again under the same session: its own list, in its own root
     // (what it shows never goes into the host's).
-    if v.of_project != project_of(v.followed.as_deref()) {
+    if v.of_briefsafe != briefsafe_of(v.followed.as_deref()) {
         // Closed: nothing of it stays on screen (spec 3.22).
         switch(&mut v);
-        v.of_project = project_of(v.followed.as_deref());
+        v.of_briefsafe = briefsafe_of(v.followed.as_deref());
         retitle(&v);
     }
     if !matches!(v.link, Link::Target(..)) && now != v.followed {
         record::detail("view", "session changed", &[("view", name.clone()), ("session", short(now.as_deref()))]);
         switch(&mut v);
-        v.of_project = project_of(v.followed.as_deref());
+        v.of_briefsafe = briefsafe_of(v.followed.as_deref());
         // The link line names the session followed now.
         retitle(&v);
     } else if incoming(&mut v) {
@@ -503,7 +503,7 @@ fn tick(s: &Shared) {
         front = true;
     }
     if front { status::front_app(&d, &view::app_of(&name)); }
-    // Another theme, session, session root or set of open projects: the watches follow them.
+    // Another theme, session, session root or set of open Briefsafes: the watches follow them.
     let followed = v.followed.clone();
     let key = watch_key(&d, followed.as_deref());
     let anew = v.watched.as_ref() != Some(&key);
@@ -593,9 +593,9 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data, name: String) {
     win.set_child(Some(&body));
 
     let link = view::views(&d).into_iter().find(|(n, _)| *n == name).map(|(_, l)| l).unwrap_or_default();
-    let s: Shared = Rc::new(RefCell::new(V { d: d.clone(), name: name.clone(), link, followed: None, of_project: false, own: Default::default(), hist: History::default(), page: None, style: String::new(), seen: HashMap::new(), watched: None, web, place, tie: tie.clone(), back: back.clone(), forward: forward.clone(), drop_it: drop_it.clone(), win: win.clone() }));
+    let s: Shared = Rc::new(RefCell::new(V { d: d.clone(), name: name.clone(), link, followed: None, of_briefsafe: false, own: Default::default(), hist: History::default(), page: None, style: String::new(), seen: HashMap::new(), watched: None, web, place, tie: tie.clone(), back: back.clone(), forward: forward.clone(), drop_it: drop_it.clone(), win: win.clone() }));
     {
-        // A project's page goes to no file outside the project: a link, a refresh, a frame (spec 3.22). The panel's
+        // A Briefsafe's page goes to no file outside the Briefsafe: a link, a refresh, a frame (spec 3.22). The panel's
         // own loads are checked before they are made (it holds its state then).
         let weak = Rc::downgrade(&s);
         let web = s.borrow().web.clone();
@@ -609,8 +609,8 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data, name: String) {
             let path = gio::File::for_uri(&uri).path().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
             // The host's own file (and its folder, the base of a text page drawn from it) is let through as well.
             let own = v.own.iter().any(|o| { let o = view::local_path(o); o == Path::new(&path) || o.parent() == Some(Path::new(&path)) });
-            if !wb_core::vault::is_recovery_page(&path) && !own && project_followed(&v).is_some_and(|p| !in_project(&p, &path)) {
-                record::warn("view", "page refused", "a project's page went to a file outside the project", &[]);
+            if !wb_core::vault::is_recovery_page(&path) && !own && briefsafe_followed(&v).is_some_and(|p| !in_briefsafe(&p, &path)) {
+                record::warn("view", "page refused", "a Briefsafe's page went to a file outside the Briefsafe", &[]);
                 decision.ignore();
                 return true;
             }
@@ -642,7 +642,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data, name: String) {
 }
 
 /// The files the view follows: its own requests, the conversation in front and the latest one, the session records
-/// (a move), projects opening and closing, the theme its own pages are drawn in; and the followed session's picture
+/// (a move), Briefsafes opening and closing, the theme its own pages are drawn in; and the followed session's picture
 /// and requests (watched anew when it follows another, `watch_session`).
 fn watch_view(s: &Shared) {
     let (d, name) = { let v = s.borrow(); (v.d.clone(), v.name.clone()) };
@@ -651,7 +651,7 @@ fn watch_view(s: &Shared) {
         (d.root.clone(), &["focus.json", "latest.json", "theme.json", "panel-zoom.json"][..]),
         (wb_core::sessions::sessions_dir(&d), &[][..]), (d.cache().join("open"), &[][..])];
     folders.extend(crate::common::theme_files(&d, &theme).into_iter().skip(1));
-    // Each open project's own latest conversation and session records (a move to another id).
+    // Each open Briefsafe's own latest conversation and session records (a move to another id).
     for r in wb_core::roots::all_of(&d).into_iter().filter(|r| r.root != d.root) {
         folders.push((r.root.clone(), &["latest.json"][..]));
         folders.push((wb_core::sessions::sessions_dir(&r), &[][..]));
@@ -674,7 +674,7 @@ fn watch_session(s: &Shared, session: Option<&str>) {
 mod tests {
     use super::*;
     #[test]
-    fn a_projects_viewer_runs_in_its_container_where_it_has_one() {
+    fn a_briefsafes_viewer_runs_in_its_container_where_it_has_one() {
         let s = wb_core::roots::Stub::new(&Data::new("/d".into()), "up", "Up", Path::new("/w/up"));
         let r = json!({"do": "terminal", "argv": ["less", "+G", "/tmp/a b.log"]});
         assert_eq!(viewer_argv(&s, false, &r).unwrap(), ["less", "+G", "/tmp/a b.log"]);

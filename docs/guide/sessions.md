@@ -57,8 +57,8 @@ words.
 | Right-click a row and choose **Hide** | Moves the row under **Hidden sessions**. The agent can keep working. |
 | Right-click a running row and choose **End session** | Asks the agent to stop, closes its tab, and hides the row. Not for one in another terminal, see below. |
 
-Closing a tab ends Codex and conversations in a Briefsafe project, with the turn they are in. Click the row to open the
-conversation again. Outside a project, Whaybench tries to move an active Claude Code conversation to the background when
+Closing a tab ends Codex and conversations in a Briefsafe, with the turn they are in. Click the row to open the
+conversation again. Outside a Briefsafe, Whaybench tries to move an active Claude Code conversation to the background when
 you close its tab. A conversation already running in the background can keep going after you close its tab.
 
 You can also choose **Sessions → End this tab's session**; select the conversation first. If Claude Code is running in
@@ -84,7 +84,7 @@ has one. To use **As shown**, open the main [conversation map](conversation-map.
 Choose **Panels → Input**. The empty field shows which agent and session receive your text. Press <kbd>Enter</kbd> to
 send or <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line. If you pick another conversation while you write, the text
 goes to that one. If an agent brings another tab forward, the text still goes to the one you were writing to. A draft
-for a Briefsafe project can only be sent to that project, and locking the project clears it.
+for a Briefsafe can only be sent to that Briefsafe, and locking the Briefsafe clears it.
 
 Ordinary prompts need a running session with an open tab. **Sent** means the prompt is waiting to go into the tab.
 Whaybench submits it when the agent is ready. If it cannot queue the prompt, your draft stays in **Input**.
@@ -131,7 +131,7 @@ Open **Panels → Notifications** and look under **Due** on the **Now** tab for 
 Claude Code sessions. A row shows **Repeats**, **Once**, or **Wake-up**. Click it to open the conversation.
 
 A `⟳` beside a session means it still runs an older version of its agent. For Codex, point at the row to see both
-versions; close its tab and open the session again to move it. Codex installed with npm, or in a project's container, has no mark.
+versions; close its tab and open the session again to move it. Codex installed with npm, or in a Briefsafe's container, has no mark.
 For Claude Code, right-click a background session and choose
 **Restart on new version**. The choice is off while the session works, waits for you or has a loop pending.
 

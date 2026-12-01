@@ -1,60 +1,55 @@
-//! The project command. The AI writes projects only through this.
+//! The Briefsafe command. The AI writes Briefsafes only through this.
 use std::{io::Read, path::Path};
 
 use serde_json::{Value, json};
 use wb_core::paths::{self, Data};
 use wb_store::{Res, Store, folder, markdown::headings, s};
 
-const HELP: &str = r#"Project store command. Only the AI writes projects, and only through this; the person asks.
+const HELP: &str = r#"Briefsafe store command. Only the AI writes Briefsafes, and only through this; the person asks.
 
-  whaybench-project list | tree                    projects (tree: parent by id)
-  whaybench-project new ID NAME [--desc D] [--path DIR] [--always] [--folder DIR] [--from SRC] [--map FILE] [--no-encrypt]
-                                                   a Briefsafe project: in DIR, or ~/work/ID (else ~/ID); encrypted where
+  whaybench-briefsafe list                           Briefsafes
+  whaybench-briefsafe new ID NAME [--desc D] [--path DIR] [--folder DIR] [--from SRC] [--map FILE] [--no-encrypt]
+                                                   a Briefsafe: in DIR, or ~/work/ID (else ~/ID); encrypted where
                                                    podman, gocryptfs and a keyring are (--no-encrypt: not); --map starts
-                                                   its map from a map file. The older kind only with --parent P
-                                                   (a sub-project) or --plain. Its folder is a btrfs subvolume where
+                                                   its map from a map file. Its folder is a btrfs subvolume where
                                                    it can (--from copies a folder in), its data inside it
                                                    (<folder>/.whaybench), with a first snapshot
-  whaybench-project convert ID --folder DIR [--from SRC] [--encrypt]
-                                                   make a project of the older kind a Briefsafe one: its records move
-                                                   into the new folder's data; when the person asks
-  whaybench-project open ID [--recovery] | close ID             let the host's programs see a Briefsafe project's data, or stop
-  whaybench-project snapshot ID | snapshots ID     take a snapshot of the project folder (30 kept) / list them;
+  whaybench-briefsafe open ID [--recovery] | close ID             let the host's programs see a Briefsafe's data, or stop
+  whaybench-briefsafe snapshot ID | snapshots ID     take a snapshot of the Briefsafe folder (30 kept) / list them;
                                                    deleting old ones can take minutes: give it a long time limit
-  whaybench-project restore ID SNAPSHOT            put the folder back as it was; the state now is kept as a snapshot.
-                                                   Run it from outside the project folder, with nothing working in it.
+  whaybench-briefsafe restore ID SNAPSHOT            put the folder back as it was; the state now is kept as a snapshot.
+                                                   Run it from outside the Briefsafe folder, with nothing working in it.
                                                    Deleting old snapshots after it can take minutes: give it a long
                                                    time limit
-  whaybench-project forget ID                      take a closed Briefsafe project off the list; its folder stays
-  whaybench-project delete ID [--confirm CODE]     delete a closed Briefsafe project for good: its folder, snapshots,
+  whaybench-briefsafe forget ID                      take a closed Briefsafe off the list; its folder stays
+  whaybench-briefsafe delete ID [--confirm CODE]     delete a closed Briefsafe for good: its folder, snapshots,
                                                    vault key. Without --confirm it deletes nothing, says what would go
                                                    and gives CODE: tell the person that, then --confirm CODE only after
                                                    they say yes. It can take minutes: give it a long time limit
-  whaybench-project move ID PARENT|-               put a project under another (- = top)
-  whaybench-project for-cwd [DIR]                  project linked to a folder
-  whaybench-project map ID                         the project map (JSON)
-  whaybench-project map-put ID [FILE|-]            write the project map: {"areas": [{"id", "title", "note"?, "order"?}],
+  whaybench-briefsafe for-cwd [DIR]                  Briefsafe linked to a folder
+  whaybench-briefsafe map ID                         the Briefsafe map (JSON)
+  whaybench-briefsafe map-put ID [FILE|-]            write the Briefsafe map: {"areas": [{"id", "title", "note"?, "order"?}],
                                                    "items": [{"id", "area", "parent"?, "text", "note"?, "stage":
                                                    idea|decided|doing|unverified|done|resolved|dropped, "include" (product scope,
                                                    not implementation): include|hold|exclude, "reason", "origin": [{"session", "node", "label"}]}],
                                                    "remove": [ids]}. Items are your own words, readable without the
                                                    session they came from; never a copy of node text.
-  whaybench-project show ID DOC                    a document of the project (Markdown)
-  whaybench-project outline ID DOC                 its headings with line numbers
-  whaybench-project checkout ID DOC                prints the path of this session's working copy; edit it with your
+  whaybench-briefsafe show ID DOC                    a document of the Briefsafe (Markdown)
+  whaybench-briefsafe outline ID DOC                 its headings with line numbers
+  whaybench-briefsafe checkout ID DOC                prints the path of this session's working copy; edit it with your
                                                    normal file tools
-  whaybench-project put ID DOC --what "one line on what changed" the working copy becomes the document; fails if the document changed
+  whaybench-briefsafe put ID DOC --what "one line on what changed" the working copy becomes the document; fails if the document changed
                                                    since checkout
-  whaybench-project recent ID [N]                  changes by place
-  whaybench-project archive ID DOC                 take a finished document out of the tabs; it stays whole and readable
-  whaybench-project change-items ID EVENT          before/after of each map item a recorded change touched
-  whaybench-project change ID DOC EVENT            before/after of each section a recorded change touched
-  whaybench-project take ID WORK                   take a work item the program sent ([Project work WORK]): prints
+  whaybench-briefsafe recent ID [N]                  changes by place
+  whaybench-briefsafe archive ID DOC                 take a finished document out of the tabs; it stays whole and readable
+  whaybench-briefsafe change-items ID EVENT          before/after of each map item a recorded change touched
+  whaybench-briefsafe change ID DOC EVENT            before/after of each section a recorded change touched
+  whaybench-briefsafe take ID WORK                   take a work item the program sent ([Briefsafe work WORK]): prints
                                                    taken (go on) or already (done or taken elsewhere: do nothing)
-  whaybench-project done ID WORK [--note N]        the work item is finished
-  whaybench-project queue ID                       work items (waiting / taken / done)
+  whaybench-briefsafe done ID WORK [--note N]        the work item is finished
+  whaybench-briefsafe queue ID                       work items (waiting / taken / done)
 
-A project is its map; documents are templates the person adds. Write only the documents it has, and only when asked;
+A Briefsafe is its map; documents are templates the person adds. Write only the documents it has, and only when asked;
 follow the <!-- guide: --> comments in them. Do not create documents.
 The session id comes from --session, else WHAYBENCH_SESSION_ID, else the id Claude Code sets."#;
 
@@ -79,11 +74,11 @@ fn flag(rest: &mut Vec<String>, name: &str) -> bool {
     had
 }
 
-const NOT_FROM_HERE: &str = "a project is not made from this session (it runs in a project or in a sandbox that may not write outside its folders): tell the person to make it with New project in the project panel";
+const NOT_FROM_HERE: &str = "a Briefsafe is not made from this session (it runs in a Briefsafe or in a sandbox that may not write outside its folders): tell the person to make it with New Briefsafe in the Briefsafe panel";
 
-/// A sandboxed session (Codex) may not write where a project is made: said so before anything is tried.
+/// A sandboxed session (Codex) may not write where a Briefsafe is made: said so before anything is tried.
 fn writable(d: &Data) -> Res<()> {
-    let probe = d.cache().join(format!("project-create.{}", std::process::id()));
+    let probe = d.cache().join(format!("briefsafe-create.{}", std::process::id()));
     let made = std::fs::create_dir_all(d.cache()).and_then(|_| std::fs::write(&probe, ""));
     let _ = std::fs::remove_file(&probe);
     made.map_err(|e| if matches!(e.kind(), std::io::ErrorKind::ReadOnlyFilesystem | std::io::ErrorKind::PermissionDenied) { NOT_FROM_HERE.into() } else { e.to_string() })
@@ -95,8 +90,8 @@ fn keyring_open(d: &Data) -> Res<()> {
     let open = wb_core::secret::ensure_open(std::time::Duration::from_secs(180), || { said = true; wb_core::status::say(d, wb_core::i18n::t("keyring-waiting"), 180) });
     // Over, either way: the line does not go on asking.
     if said { wb_core::status::unsay(d, wb_core::i18n::t("keyring-waiting")); }
-    // Where Whaybench asks the password itself, the project panel does: an agent's command says so.
-    open.map_err(|e| if [wb_core::secret::LOCKED, wb_core::secret::NOT_MADE].contains(&e.as_str()) { format!("{e}: its password is asked in the project panel, at New project or at Log in of an encrypted project; tell the person, then run this again") } else { e })
+    // Where Whaybench asks the password itself, the Briefsafe panel does: an agent's command says so.
+    open.map_err(|e| if [wb_core::secret::LOCKED, wb_core::secret::NOT_MADE].contains(&e.as_str()) { format!("{e}: its password is asked in the Briefsafe panel, at New Briefsafe or at Log in of an encrypted Briefsafe; tell the person, then run this again") } else { e })
 }
 
 fn calling_session() -> String {
@@ -116,15 +111,15 @@ fn input(rest: &[String]) -> Res<Value> {
     serde_json::from_str(&t).map_err(|e| e.to_string())
 }
 
-fn stub_of(st: &Store, pid: &str) -> Res<wb_core::roots::Stub> {
-    wb_core::roots::stubs(&st.data).into_iter().find(|s| s.id == pid)
-        .ok_or_else(|| format!("no project with its own folder: {pid} (made with new --folder)"))
+fn stub_of(st: &Store, bid: &str) -> Res<wb_core::roots::Stub> {
+    wb_core::roots::stubs(&st.data).into_iter().find(|s| s.id == bid)
+        .ok_or_else(|| format!("no Briefsafe: {bid}"))
 }
 
-/// The stub, and its folder still this project's (another project may have been made where it was).
-fn owned(st: &Store, pid: &str) -> Res<wb_core::roots::Stub> {
-    let s = stub_of(st, pid)?;
-    if !s.intact() { return Err(format!("{} does not hold project {pid}'s data now", s.folder.display())); }
+/// The stub, and its folder still this Briefsafe's (another Briefsafe may have been made where it was).
+fn owned(st: &Store, bid: &str) -> Res<wb_core::roots::Stub> {
+    let s = stub_of(st, bid)?;
+    if !s.intact() { return Err(format!("{} does not hold Briefsafe {bid}'s data now", s.folder.display())); }
     Ok(s)
 }
 
@@ -140,14 +135,10 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
     rest.extend(words);
     match cmd.as_str() {
         "list" => {
-            let mut all: Vec<Value> = st.list_projects().iter().map(|p| json!({"id": p["id"], "name": p["name"], "parent": p.get("parent"), "docs": p["docs"], "paths": p.get("paths")})).collect();
-            // A Briefsafe project's content is in its own folder: the host lists its name and folder only.
+            let mut all: Vec<Value> = st.list_briefsafes().iter().map(|p| json!({"id": p["id"], "name": p["name"], "docs": p["docs"], "paths": p.get("paths")})).collect();
+            // A Briefsafe's content is in its own folder: the host lists its name and folder only.
             all.extend(wb_core::roots::stubs(&st.data).into_iter().map(|s| json!({"id": s.id, "name": s.name, "kind": "briefsafe", "folder": s.folder})));
             out(Value::Array(all));
-        }
-        "tree" => {
-            let t: Vec<String> = st.tree().iter().map(|(p, d)| format!("{}{} [{}]", "  ".repeat(*d), s(p, "name"), s(p, "id"))).collect();
-            out(json!(if t.is_empty() { "(none)".to_string() } else { t.join("\n") }));
         }
         "unlock-keyring" => {
             // The keyring's password on standard input, where Whaybench asks it (WSL); `--anew` sets the old one aside.
@@ -158,78 +149,47 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
             out(json!({"keyring": "open"}));
         }
         "new" => {
-            // Made on the host, by a program that can write there: never inside a project, nor from a sandbox.
-            if wb_core::roots::is_project_root(&st.data) { return Err(NOT_FROM_HERE.into()); }
+            // Made on the host, by a program that can write there: never inside a Briefsafe, nor from a sandbox.
+            if wb_core::roots::is_briefsafe_root(&st.data) { return Err(NOT_FROM_HERE.into()); }
             // What follows `--` is the id and the name, whatever it looks like.
             let plain_words = rest.iter().position(|x| x == "--").map(|i| { let tail = rest.split_off(i + 1); rest.pop(); tail });
-            let parent = opt(&mut rest, "--parent").unwrap_or_default();
             let desc = opt(&mut rest, "--desc").unwrap_or_default();
             let mut paths = Vec::new();
             while let Some(p) = opt(&mut rest, "--path") { paths.push(absolute(&p)); }
-            let always = flag(&mut rest, "--always");
             let folder = opt(&mut rest, "--folder").map(|f| absolute(&f));
             let from = opt(&mut rest, "--from").map(|f| absolute(&f));
             let map = opt(&mut rest, "--map").map(|f| absolute(&f));
             let encrypt = flag(&mut rest, "--encrypt");
             let open_data = flag(&mut rest, "--no-encrypt");
-            let plain = flag(&mut rest, "--plain");
             if let Some(words) = plain_words { rest.extend(words); }
-            let (pid, name) = (arg(&rest, 0)?, arg(&rest, 1)?);
-            // A new project is a Briefsafe one (spec 3.22), encrypted where a vault can be made; the older kind only for
-            // a sub-project (a Briefsafe project stands alone) or when asked for (`--plain`).
-            let briefsafe = folder.is_some() || (parent.is_empty() && !plain);
-            if briefsafe { writable(&st.data)?; }
+            let (bid, name) = (arg(&rest, 0)?, arg(&rest, 1)?);
+            // Encrypted where a vault can be made (spec 3.22).
+            writable(&st.data)?;
             // Where a vault was never possible, without one, said; where it was, what is wrong is said and nothing made.
-            let missing = if (briefsafe && !open_data) || encrypt { wb_core::vault::missing() } else { None };
+            let missing = if !open_data || encrypt { wb_core::vault::missing() } else { None };
             let refuse = missing.as_ref().filter(|_| encrypt || wb_core::vault::made_here(&st.data));
             if let Some(why) = refuse { return Err(wb_core::i18n::f("vault-not-now", &[("why", why.clone())])); }
-            let encrypt = encrypt || (briefsafe && !open_data && missing.is_none());
-            let folder = if briefsafe && folder.is_none() { Some(wb_core::roots::default_folder(pid).ok_or("no home folder")?.to_string_lossy().to_string()) } else { folder };
+            let encrypt = encrypt || (!open_data && missing.is_none());
+            let folder = match folder { Some(f) => f, None => wb_core::roots::default_folder(bid).ok_or("no home folder")?.to_string_lossy().to_string() };
             // Before any lock or file is made from it.
-            if folder.is_some() && wb_core::map::safe_id(pid).is_err() { return Err(format!("not a project id (letters, digits, - and _ only): {pid}")); }
-            let Some(folder) = folder else {
-                if from.is_some() { return Err("--from needs --folder".into()); }
-                if map.is_some() { return Err("--map is for a Briefsafe project".into()); }
-                if encrypt { return Err("--encrypt needs --folder".into()); }
-                // One id for one project: a Briefsafe project's id is taken too.
-                if wb_core::roots::stubs(&st.data).iter().any(|s| s.id == pid) { return Err(format!("project exists: {pid}")); }
-                out(st.create_project(pid, name, &desc, &parent, paths, always)?);
-                return Ok(0);
-            };
+            if wb_core::map::safe_id(bid).is_err() { return Err(format!("not a Briefsafe id (letters, digits, - and _ only): {bid}")); }
             if encrypt { keyring_open(&st.data)?; }
             // One creation at a time: two with the same id must not both pass the check, nor one undo the other's.
-            // In turn with an open of the same id too: it must not find the project half made.
-            let would_be = wb_core::roots::Stub::new(&st.data, pid, name, Path::new(&folder));
-            let (p, first, recovery) = wb_core::container::life(&would_be, || wb_core::container::flocked(&st.data.cache().join("project-create.lock"), || if parent.is_empty() { st.create_in_folder_with_map(pid, name, &desc, paths, always, &folder, from.as_deref().map(Path::new), encrypt, map.as_deref().map(Path::new)) } else { st.create_in_folder(pid, name, &desc, &parent, paths, always, &folder, from.as_deref().map(Path::new), encrypt) }))?;
+            // In turn with an open of the same id too: it must not find the Briefsafe half made.
+            let would_be = wb_core::roots::Stub::new(&st.data, bid, name, Path::new(&folder));
+            let (p, first, recovery) = wb_core::container::life(&would_be, || wb_core::container::flocked(&st.data.cache().join("briefsafe-create.lock"), || st.create_in_folder(bid, name, &desc, paths, &folder, from.as_deref().map(Path::new), encrypt, map.as_deref().map(Path::new))))?;
             // The recovery key, once, to the person only (spec 3.22): never in this output, which an AI may be reading.
-            let note = recovery.as_ref().and_then(|k| wb_core::roots::stubs(&st.data).into_iter().find(|s| s.id == pid).map(|s| wb_core::vault::show_recovery(&s, &st.data, k)));
+            let note = recovery.as_ref().and_then(|k| wb_core::roots::stubs(&st.data).into_iter().find(|s| s.id == bid).map(|s| wb_core::vault::show_recovery(&s, &st.data, k)));
             if encrypt { wb_core::vault::note_made(&st.data); }
             let shown = recovery.is_none() || note.as_deref() == Some(wb_core::i18n::t("briefsafe-recovery-in-view"));
-            out(json!({"project": p, "encrypted": encrypt, "not_encrypted": missing.map(|why| wb_core::i18n::f("vault-off", &[("why", why)])), "snapshot": first.as_ref().map(|t| &t.name).filter(|n| !n.is_empty()), "warning": first.and_then(|t| t.warning), "recovery_key": note, "recovery_key_shown": shown}));
-        }
-        "convert" => {
-            // A project of the older kind into a Briefsafe one, when the person asks (spec 3.22).
-            let folder = opt(&mut rest, "--folder").map(|f| absolute(&f)).ok_or("convert needs --folder DIR")?;
-            let from = opt(&mut rest, "--from").map(|f| absolute(&f));
-            let encrypt = flag(&mut rest, "--encrypt");
-            let pid = arg(&rest, 0)?;
-            if wb_core::map::safe_id(pid).is_err() { return Err(format!("{pid}: a Briefsafe project's id is letters, digits, - and _ only; make a new project and move its work instead")); }
-            writable(&st.data)?;
-            if encrypt && let Some(why) = wb_core::vault::missing() { return Err(wb_core::i18n::f("vault-not-now", &[("why", why)])); }
-            if encrypt { keyring_open(&st.data)?; }
-            let name = st.get_project(pid).map(|p| p["name"].as_str().unwrap_or(pid).to_string()).unwrap_or_else(|| pid.to_string());
-            let would_be = wb_core::roots::Stub::new(&st.data, pid, &name, Path::new(&folder));
-            let (p, first, recovery) = wb_core::container::life(&would_be, || wb_core::container::flocked(&st.data.cache().join("project-create.lock"), || st.convert_to_folder(pid, &folder, from.as_deref().map(Path::new), encrypt)))?;
-            let note = recovery.as_ref().and_then(|k| wb_core::roots::stubs(&st.data).into_iter().find(|s| s.id == pid).map(|s| wb_core::vault::show_recovery(&s, &st.data, k)));
-            out(json!({"project": p, "snapshot": first.as_ref().map(|t| &t.name).filter(|n| !n.is_empty()), "warning": first.and_then(|t| t.warning), "recovery_key": note,
-                "left_on_the_host": "The conversations that worked on this project stay on the host as they were (their records, maps, answers and memory); only the project's own records moved. Its old files were deleted, but deleted files can remain in the disk's free space and in backups made before."}));
+            out(json!({"briefsafe": p, "encrypted": encrypt, "not_encrypted": missing.map(|why| wb_core::i18n::f("vault-off", &[("why", why)])), "snapshot": first.as_ref().map(|t| &t.name).filter(|n| !n.is_empty()), "warning": first.and_then(|t| t.warning), "recovery_key": note, "recovery_key_shown": shown}));
         }
         "open" => {
             let recovery = flag(&mut rest, "--recovery");
             let st2 = stub_of(st, arg(&rest, 0)?)?;
             // Opened in its container before: there again, or not at all.
             let isolated = wb_core::container::opened_isolated(&st2) || wb_core::container::isolation();
-            if st2.vault && !isolated { return Err("this project's vault opens only in its container: podman and an image are needed".into()); }
+            if st2.vault && !isolated { return Err("this Briefsafe's vault opens only in its container: podman and an image are needed".into()); }
             // The keyring before the locks: its window may wait for the person.
             if st2.vault && !wb_core::vault::ready(&st2) { keyring_open(&st.data)?; }
             wb_core::container::life(&st2, || {
@@ -240,13 +200,13 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
                     std::io::Read::read_to_string(&mut std::io::stdin(), &mut key).map_err(|e| e.to_string())?;
                     wb_core::vault::mount_with_recovery(&st2, &key)?;
                 } else {
-                    wb_core::vault::mount(&st2).map_err(|e| if e == wb_core::vault::NO_KEY { format!("{e}: open it with its recovery key, `whaybench-project open {} --recovery` (the key on standard input)", st2.id) } else { e })?;
+                    wb_core::vault::mount(&st2).map_err(|e| if e == wb_core::vault::NO_KEY { format!("{e}: open it with its recovery key, `whaybench-briefsafe open {} --recovery` (the key on standard input)", st2.id) } else { e })?;
                 }
             }
             let opened = (|| -> Res<()> {
             // A memory written by a newer Whaybench: said before anything starts on it (spec 3.22).
             if let Some(v) = wb_core::db::newer_schema(&st2.stored().root) {
-                return Err(format!("this project's memory was written by a newer Whaybench (schema {v}): update Whaybench before logging in"));
+                return Err(format!("this Briefsafe's memory was written by a newer Whaybench (schema {v}): update Whaybench before logging in"));
             }
             // Isolated where a container can run: the container first, the open place only once it runs (spec 3.22).
             if isolated {
@@ -268,8 +228,9 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
                 return Err(e.to_string());
             }
             wb_core::container::tidy(&st2, isolated);
-            // A project from before this reached a worktree, or made a repository since. Not done: it opens all the same.
-            if let Err(e) = wb_store::projects::exclude_from_git(&st2.folder) { eprintln!("not kept out of git: {e}"); }
+            wb_core::roots::rename_old(&st2.root());
+            // A Briefsafe from before this reached a worktree, or made a repository since. Not done: it opens all the same.
+            if let Err(e) = wb_store::briefsafes::exclude_from_git(&st2.folder) { eprintln!("not kept out of git: {e}"); }
             Ok(())
             })();
             // Not opened: nothing of it is left open (a link from an earlier open whose container died, the vault).
@@ -283,15 +244,15 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
         }
         "close" => {
             let st2 = stub_of(st, arg(&rest, 0)?)?;
-            // The open place goes only once the container is gone: a project is never taken for closed while it runs.
+            // The open place goes only once the container is gone: a Briefsafe is never taken for closed while it runs.
             // Its tabs first: each ends its agent (which writes what it has), then the container stops (spec 3.22).
             wb_core::container::close_tabs(&st2, &st.data, std::time::Duration::from_secs(8));
             if wb_core::container::opened_isolated(&st2) { wb_core::container::end_browser(&st2); }
             let closed = wb_core::container::life(&st2, || {
                 if wb_core::container::podman_found() { wb_core::container::stop(&st2)?; }
                 // The vault before the open place: one that will not close (a panel holds a file in it) leaves the
-                // project open, said so, and never closed in name with its data still in the clear.
-                if st2.vault { wb_core::vault::unmount(&st2).map_err(|e| format!("{e}; the project stays open: close what uses it, then close again"))?; }
+                // Briefsafe open, said so, and never closed in name with its data still in the clear.
+                if st2.vault { wb_core::vault::unmount(&st2).map_err(|e| format!("{e}; the Briefsafe stays open: close what uses it, then close again"))?; }
                 wb_core::roots::close_plain(&st2).map_err(|e| e.to_string())?;
                 wb_core::container::note_isolated(&st2, false).map_err(|e| e.to_string())?;
                 Ok(())
@@ -315,7 +276,7 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
         "restore" => {
             let stub = owned(st, arg(&rest, 0)?)?;
             let r = wb_core::container::life(&stub, || {
-                if wb_core::container::running(&stub) || stub.open() || (stub.vault && wb_core::vault::mounted(&stub)) { return Err(format!("project {} is open: close it, then restore", stub.id)); }
+                if wb_core::container::running(&stub) || stub.open() || (stub.vault && wb_core::vault::mounted(&stub)) { return Err(format!("Briefsafe {} is open: close it, then restore", stub.id)); }
                 folder::restore(&stub.folder, arg(&rest, 1)?)
             })?;
             out(json!({"restored": arg(&rest, 1)?, "before": r.before, "warning": r.warning}));
@@ -323,7 +284,7 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
         "forget" => {
             // Off the host's list; the folder, its data and its snapshots stay where they are.
             let stub = stub_of(st, arg(&rest, 0)?)?;
-            if wb_core::container::running(&stub) || stub.open() || (stub.vault && wb_core::vault::mounted(&stub)) { return Err(format!("project {} is open: close it, then forget it", stub.id)); }
+            if wb_core::container::running(&stub) || stub.open() || (stub.vault && wb_core::vault::mounted(&stub)) { return Err(format!("Briefsafe {} is open: close it, then forget it", stub.id)); }
             wb_core::roots::remove_stub(&st.data, &stub.id);
             out(json!({"forgotten": stub.id, "folder": stub.folder}));
         }
@@ -333,14 +294,14 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
             // A delete stopped part way left the folder's marker: the same command goes on from there.
             let stub = stub_of(st, arg(&rest, 0)?)?;
             // Not deleted by itself: the folder may be on a disk not plugged in.
-            if std::fs::symlink_metadata(&stub.folder).is_err() { return Err(format!("{} is not there: if the folder is gone for good, take the project off the list with forget{}", stub.folder.display(), if stub.vault { format!(" and remove its vault key from the keyring ({})", wb_core::vault::key_name(&stub)) } else { String::new() })); }
+            if std::fs::symlink_metadata(&stub.folder).is_err() { return Err(format!("{} is not there: if the folder is gone for good, take the Briefsafe off the list with forget{}", stub.folder.display(), if stub.vault { format!(" and remove its vault key from the keyring ({})", wb_core::vault::key_name(&stub)) } else { String::new() })); }
             if std::fs::symlink_metadata(&stub.folder).is_ok_and(|m| m.file_type().is_symlink()) { return Err(format!("{} is a link: delete the folder it points to, not the link", stub.folder.display())); }
             let stub = owned(st, &stub.id)?;
             // Said before the person is asked: emptying the folder would go into what is mounted there.
             let mounted = folder::mounts_inside(&stub.folder)?;
             if !mounted.is_empty() { return Err(format!("something is mounted inside {} ({}): unmount it first, then delete", stub.folder.display(), mounted.join(", "))); }
             let open = |s: &wb_core::roots::Stub| wb_core::container::running(s) || s.open() || (s.vault && wb_core::vault::mounted(s));
-            if open(&stub) { return Err(format!("project {} is open: close it, then delete it", stub.id)); }
+            if open(&stub) { return Err(format!("Briefsafe {} is open: close it, then delete it", stub.id)); }
             // A stub from before `made` was kept: its id.
             let want = if stub.made.is_empty() { &stub.id } else { &stub.made };
             let Some(code) = code else {
@@ -348,18 +309,18 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
                 let size = folder::size(&stub.folder);
                 let shown = if size.is_empty() { String::new() } else { format!(" ({size})") };
                 out(json!({"deleted": false, "name": stub.name, "folder": stub.folder, "size": size, "snapshots": snaps, "encrypted": stub.vault, "confirm": want,
-                    "tell_the_person": format!("Deleting project '{}' removes its folder {}{shown} with everything in it, {}{}. It cannot be undone. Ask them to look in the folder first for anything to keep and copy it elsewhere. Only when they then say yes, run: whaybench-project delete {} --confirm {want} (it can take minutes: give it a long time limit).",
+                    "tell_the_person": format!("Deleting Briefsafe '{}' removes its folder {}{shown} with everything in it, {}{}. It cannot be undone. Ask them to look in the folder first for anything to keep and copy it elsewhere. Only when they then say yes, run: whaybench-briefsafe delete {} --confirm {want} (it can take minutes: give it a long time limit).",
                         stub.name, stub.folder.display(), if snaps == 1 { "its 1 snapshot".to_string() } else { format!("its {snaps} snapshots") }, if stub.vault { " and its vault key" } else { "" }, stub.id)}));
                 return Ok(0);
             };
-            if &code != want { return Err(format!("not the code for project {}: run delete {} without --confirm first, tell the person what it says, and confirm with the code it gives", stub.id, stub.id)); }
+            if &code != want { return Err(format!("not the code for Briefsafe {}: run delete {} without --confirm first, tell the person what it says, and confirm with the code it gives", stub.id, stub.id)); }
             // The keyring open first: with the folder gone, a key left behind would only be found by hand.
             if stub.vault { keyring_open(&st.data)?; }
-            // All of it under the project's lock (its lock files stay: another waiting on them must take the same one).
+            // All of it under the Briefsafe's lock (its lock files stay: another waiting on them must take the same one).
             let warning = wb_core::container::life(&stub, || {
-                if open(&stub) { return Err(format!("project {} is open: close it, then delete it", stub.id)); }
-                // Still this project's folder: another may have been put there while the keyring was asked.
-                if !stub.intact() { return Err(format!("nothing deleted: {} does not hold project {}'s data now", stub.folder.display(), stub.id)); }
+                if open(&stub) { return Err(format!("Briefsafe {} is open: close it, then delete it", stub.id)); }
+                // Still this Briefsafe's folder: another may have been put there while the keyring was asked.
+                if !stub.intact() { return Err(format!("nothing deleted: {} does not hold Briefsafe {}'s data now", stub.folder.display(), stub.id)); }
                 folder::delete_all(&stub.folder)?;
                 let key = if stub.vault { wb_core::secret::delete(&wb_core::vault::key_name(&stub)).err().map(|e| format!("its vault key stays in the keyring ({}): {e}", wb_core::vault::key_name(&stub))) } else { None };
                 wb_core::roots::remove_stub(&st.data, &stub.id);
@@ -370,10 +331,9 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
             })?;
             out(json!({"deleted": stub.id, "warning": warning}));
         }
-        "move" => { let to = arg(&rest, 1)?; out(st.move_project(arg(&rest, 0)?, if to == "-" { "" } else { to })?); }
         "for-cwd" => {
             let dir = rest.first().cloned().unwrap_or_else(|| std::env::current_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default());
-            out(json!(st.project_for_cwd(&absolute(&dir)).map(|p| s(&p, "id").to_string()).unwrap_or_default()));
+            out(json!(st.briefsafe_for_cwd(&absolute(&dir)).map(|p| s(&p, "id").to_string()).unwrap_or_default()));
         }
         "show" => out(json!(st.document(arg(&rest, 0)?, arg(&rest, 1)?))),
         "outline" => {
@@ -387,7 +347,7 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
             let note = opt(&mut rest, "--note").unwrap_or_default();
             out(st.put(arg(&rest, 0)?, arg(&rest, 1)?, &session, &what, Some(source), &note)?);
         }
-        "map" => out(st.project_map(arg(&rest, 0)?)),
+        "map" => out(st.briefsafe_map(arg(&rest, 0)?)),
         "map-put" => { let d = input(&rest)?; out(st.map_put(arg(&rest, 0)?, &d, &session)?); }
         "change-items" => out(st.item_change_detail(arg(&rest, 0)?, arg(&rest, 1)?).unwrap_or_else(|| json!("error: no such change"))),
         "change" => out(st.change_detail(arg(&rest, 0)?, arg(&rest, 2)?, arg(&rest, 1)?).map(Value::Array).unwrap_or_else(|| json!("error: no copy of that change (older than the content limit)"))),
@@ -406,20 +366,23 @@ fn run(a: Vec<String>, st: &Store) -> Res<i32> {
 }
 
 /// The take goes in the calling session's own record.
-fn session_line(st: &Store, session: &str, result: &str, pid: &str, work: &str) {
+fn session_line(st: &Store, session: &str, result: &str, bid: &str, work: &str) {
     use std::io::Write;
     let why = match result { "taken" => String::new(), "already" => " · why: already done or taken by another session".into(), _ => " · why: no work file".to_string() };
     let dir = st.data.log_sessions();
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(format!("{session}.log"))) {
-        let _ = writeln!(f, "{} [decide] [project] work taken · project={pid} work={work} result={result}{why}", wb_core::log::clock());
+        let _ = writeln!(f, "{} [decide] [briefsafe] work taken · briefsafe={bid} work={work} result={result}{why}", wb_core::log::clock());
     }
 }
 
 fn main() {
     paths::private_files();
     let Some(root) = paths::resolve(None, |k| std::env::var(k).ok()) else { eprintln!("error: no data directory"); std::process::exit(1) };
-    let st = Store::new(Data::new(root));
+    let data = Data::new(root);
+    // Not inside a Briefsafe: its own data is moved when it is opened, by the host.
+    if !wb_core::roots::is_briefsafe_root(&data) { wb_core::roots::rename_old(&data); }
+    let st = Store::new(data);
     match run(std::env::args().skip(1).collect(), &st) {
         Ok(code) => std::process::exit(code),
         Err(e) => { eprintln!("error: {e}"); std::process::exit(1); }

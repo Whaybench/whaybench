@@ -134,7 +134,7 @@ WHAYBENCH_LANG=en WHAYBENCH_TRACE=session,request whaybench
 | `WHAYBENCH_TRACE` | Adds comma-separated log categories. Extra detail is off by default. |
 | `CLAUDE_CONFIG_DIR` | Points to your regular Claude Code settings and transcripts. It defaults to `~/.claude`. |
 | `CODEX_HOME` | Points to the regular Codex folder, default `~/.codex`, that the bundled add-on takes settings from. |
-| `WHAYBENCH_SESSION_ID` | Targets a session in the view and project helpers. They also try `CLAUDE_CODE_SESSION_ID`, then `CLAUDE_SESSION_ID`. |
+| `WHAYBENCH_SESSION_ID` | Targets a session in the view and Briefsafe helpers. They also try `CLAUDE_CODE_SESSION_ID`, then `CLAUDE_SESSION_ID`. |
 | `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY` | Locate the desktop Wayland socket. Launch from your desktop session if Whaybench cannot find it. |
 | `XDG_DATA_DIRS` | Locates fcitx5 engine information. It defaults to `/usr/local/share:/usr/share`. |
 | `GALLIUM_DRIVER` | Keeps your Mesa driver choice. When unset and `/dev/dxg` exists, Whaybench uses `d3d12`. |
@@ -162,7 +162,7 @@ sign-ins.
 | `addons/`, `addon-trust.json`, `map-style-current.json` | Add-ons, your choices about trust, and map styles |
 | `show/`, `view/` | Pages shown by agents, view bindings and history, and pending view requests |
 | `browser/firefox/`, `browser/webkit/` | Whaybench’s browser profiles and sign-ins |
-| `projects/<id>/`, `projects/<id>.json` | Classic project records and documents, and pointers to Briefsafe folders |
+| `briefsafes/<id>.json` | Pointers to Briefsafe folders |
 | `codex/` | The bundled Codex add-on’s settings and history inside Whaybench |
 | `logs/`, `cache/`, `ask/` | Logs, temporary state, and queued requests between conversations |
 
@@ -171,13 +171,13 @@ transcripts, and your regular Codex folder. The bundled Codex add-on can link it
 folder. fcitx5 keeps its own input settings. Installed binaries and links live under `~/.local/lib/` and
 `~/.local/bin/`.
 
-Each Briefsafe project keeps its own data and agent history in `.whaybench` inside the project folder. Its snapshots
-are beside that folder in `.<project-folder-name>.snapshots/`. The system keyring holds vault keys and the Briefsafe
+Each Briefsafe keeps its own data and agent history in `.whaybench` inside the Briefsafe folder. Its snapshots
+are beside that folder in `.<briefsafe-folder-name>.snapshots/`. The system keyring holds vault keys and the Briefsafe
 Claude token.
 
 ## Clear temporary data and set retention
 
-Close Whaybench and log out of Briefsafe projects before clearing `cache/`. Whaybench recreates it. Clearing it discards
+Close Whaybench and log out of Briefsafes before clearing `cache/`. Whaybench recreates it. Clearing it discards
 cached tab reattachment, pending tab requests, staged updates, the prompts listed under **Due** and the list of
 screenshots to delete. You can remove old files from `logs/run/` and `logs/sessions/` once you no longer need them.
 Whaybench keeps the latest 10 run logs and 14 days of session logs.
@@ -186,7 +186,7 @@ To keep a year of records, set **Conversation records kept (days)** to `365` and
 conversation records by last activity, oldest first. It also trims older map change history and keeps the nodes. The
 size setting uses MiB and counts conversation records only. Running conversations and conversations still needed by
 another conversation that inherited their map can keep the total above the limit. Answer history, map nodes and the
-agents' own transcripts are not counted. These settings do not apply to the records of Briefsafe projects.
+agents' own transcripts are not counted. These settings do not apply to the records of Briefsafes.
 
 Save any map you want to keep before you set a limit. Saved maps stay in `maps/`. Keep `memory/` with them so Whaybench
 can fill in the nodes they refer to. If Claude Code has already dropped a transcript, look for an `auto-map-` file in
@@ -199,7 +199,7 @@ nodes past **Deleted nodes kept (days)**. A saved map skips any referenced node 
 
 ## Back up and move on Linux
 
-Finish active work, stop background sessions that can still write, log out of Briefsafe projects, and close Whaybench
+Finish active work, stop background sessions that can still write, log out of Briefsafes, and close Whaybench
 and its browser. Copy the whole data folder to a new location on your backup drive. For example:
 
 ```sh
@@ -207,18 +207,18 @@ cp -a "$HOME/.local/share/whaybench" /path/to/backup/whaybench
 ```
 
 Use your actual data and backup paths. Preserve permissions and links. Copy regular agent transcripts and working
-folders separately. For Briefsafe, copy the project folder with its hidden `.whaybench` folder, and keep the host entry
+folders separately. For Briefsafe, copy the Briefsafe folder with its hidden `.whaybench` folder, and keep the host entry
 in the data backup. An ordinary copy of the snapshot folder keeps the files but not the snapshots: use `btrfs send` and
 `btrfs receive` to keep them restorable.
 
 > [!WARNING]
-> Keep each encrypted project’s recovery key separately. The vault key in your system keyring is outside the data
-> backup. If you lose both keys, you cannot open the encrypted project.
+> Keep each encrypted Briefsafe’s recovery key separately. The vault key in your system keyring is outside the data
+> backup. If you lose both keys, you cannot open the encrypted Briefsafe.
 
 On the new computer, [install Whaybench](../install.md) and your agents. Restore the data and working folders before
 starting your conversations. Keep the same absolute working paths where you can. Claude Code looks for transcripts by
 working folder. File attachments and local view history can still point to the old paths. Missing files drop out of
-view history. If a Briefsafe folder moves, update `folder` in its copied `projects/<id>.json` while Whaybench is closed.
+view history. If a Briefsafe folder moves, update `folder` in its copied `briefsafes/<id>.json` while Whaybench is closed.
 
 Use **Log in → Enter recovery key** if the destination keyring lacks the vault key. The recovery saves a fresh key
 there. Set up the Briefsafe Claude token again through **Inner login → Claude**. Reinstall the agent integration and
@@ -233,7 +233,7 @@ With the default paths, the distribution holds the data folder and agent setting
 
 On a fresh destination, put a copy of `work.vhdx` at the same location under your Windows account before running
 Whaybench Setup. Setup uses the existing work disk. Restore the Linux data and agent folders in the new distribution
-and check that your project paths still point to the right folders before opening them.
+and check that your Briefsafe paths still point to the right folders before opening them.
 
 If you see **Work disk not attached · ~/work: Linux system disk**, check
 `~/.local/share/whaybench/logs/work-disk.log` inside WSL. Check `~/work.before-disk` and `~/work.unmounted-*` on the

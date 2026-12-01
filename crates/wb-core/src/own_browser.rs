@@ -1,5 +1,5 @@
-//! A Briefsafe project's own browser (spec 3.22): a Firefox that runs in the project's container, its profile in the
-//! project's data, its window on the display Whaybench gives that project. What it shows is read in there, over a
+//! A Briefsafe's own browser (spec 3.22): a Firefox that runs in the Briefsafe's container, its profile in the
+//! Briefsafe's data, its window on the display Whaybench gives that Briefsafe. What it shows is read in there, over a
 //! session bus of its own: the host gets the window's picture, never the page's text.
 use std::{
     os::unix::{fs::DirBuilderExt, net::UnixStream, process::CommandExt},
@@ -10,7 +10,7 @@ use std::{
 
 use crate::{container, i18n, paths::Data, view};
 
-/// Whaybench's display for this project, if this program runs in a container that has one.
+/// Whaybench's display for this Briefsafe, if this program runs in a container that has one.
 fn display() -> Option<PathBuf> {
     let dir = Path::new(container::DISPLAY_IN_CONTAINER);
     dir.is_dir().then(|| dir.join(container::DISPLAY_SOCKET))
@@ -19,7 +19,7 @@ fn display() -> Option<PathBuf> {
 fn runtime() -> PathBuf { PathBuf::from("/tmp/whaybench-browser") }
 fn bus() -> PathBuf { runtime().join("bus") }
 
-/// Whether this program is where a project's own browser can be; why not, in words for who asked. Its bus is the one
+/// Whether this program is where a Briefsafe's own browser can be; why not, in words for who asked. Its bus is the one
 /// this process, and what it starts, use from here on.
 pub fn enter() -> Result<PathBuf, String> {
     let socket = display().ok_or_else(|| i18n::t(if Path::new("/run/.containerenv").exists() { "briefsafe-browser-no-display" } else { "briefsafe-browser-no-container" }).to_string())?;
@@ -43,7 +43,7 @@ fn start_bus() -> Result<(), String> {
     })
 }
 
-/// The page in a new tab of the project's browser, which starts when it does not run; without a page, it only starts.
+/// The page in a new tab of the Briefsafe's browser, which starts when it does not run; without a page, it only starts.
 pub fn open(d: &Data, page: Option<&str>) -> Result<(), String> {
     let socket = enter()?;
     UnixStream::connect(&socket).map_err(|e| match e.kind() {
@@ -89,7 +89,7 @@ pub fn open(d: &Data, page: Option<&str>) -> Result<(), String> {
     })
 }
 
-/// Asks the project's browser to end, so it writes its tabs, and waits for it (six seconds at most).
+/// Asks the Briefsafe's browser to end, so it writes its tabs, and waits for it (six seconds at most).
 pub fn end(d: &Data) {
     let Some(pid) = view::firefox_pid(d) else { return };
     // Safety: a signal to a process of this user's own.
@@ -98,7 +98,7 @@ pub fn end(d: &Data) {
     while view::firefox_pid(d).is_some() && Instant::now() < until { std::thread::sleep(Duration::from_millis(100)); }
 }
 
-/// A picture of the project's browser, taken by Whaybench of that window only and left in the project's data.
+/// A picture of the Briefsafe's browser, taken by Whaybench of that window only and left in the Briefsafe's data.
 pub fn shot(d: &Data) -> Result<PathBuf, String> {
     enter()?;
     let file = d.cache().join(format!("view-shot-{}.png", std::process::id()));

@@ -40,9 +40,9 @@ pub fn tabs_dir(d: &Data) -> PathBuf { d.cache().join("term") }
 
 fn read_json(p: &Path) -> Option<Value> { serde_json::from_str(&crate::paths::read_text(p).ok()?).ok() }
 
-/// The data root holding a session's files (spec 3.22): the host's, or the project's it belongs to. Everything below
+/// The data root holding a session's files (spec 3.22): the host's, or the Briefsafe's it belongs to. Everything below
 /// that reads or writes one session's files goes through this, so a host program holding the host's root reaches a
-/// project's sessions too.
+/// Briefsafe's sessions too.
 fn at(d: &Data, id: &str) -> Data { crate::roots::for_session(d, id) }
 
 /// A session number as Whaybench and Claude Code make them; anything else (a path, `..`) names no session.
@@ -53,11 +53,11 @@ pub fn record_of(d: &Data, id: &str) -> Option<Value> { if !plain_id(id) { retur
 /// Where a session lives now: /background carries it on under a new id and the old record says where it
 /// moved, possibly more than once.
 /// Whether a conversation may be taken to have gone on under `next`: a plain number of the same root. A host
-/// conversation may move to a number with no record yet; a project's only to one of its own.
+/// conversation may move to a number with no record yet; a Briefsafe's only to one of its own.
 fn same_root_step(d: &Data, from: &str, next: &str) -> bool {
     if !plain_id(next) { return false; }
     let (here, there) = (crate::roots::known_session(d, from).map(|r| r.root), crate::roots::known_session(d, next).map(|r| r.root));
-    there == here || (there.is_none() && here.as_ref().is_none_or(|h| !crate::roots::is_project_root(&Data::new(h.clone()))))
+    there == here || (there.is_none() && here.as_ref().is_none_or(|h| !crate::roots::is_briefsafe_root(&Data::new(h.clone()))))
 }
 
 pub fn current_id(d: &Data, id: &str) -> String {
@@ -66,7 +66,7 @@ pub fn current_id(d: &Data, id: &str) -> String {
     while !seen.contains(&now) {
         seen.push(now.clone());
         match record_of(d, &now).and_then(|r| r.get("movedTo").and_then(Value::as_str).map(String::from)) {
-            // A move stays in the conversation's own root: a project's record does not lead to a host conversation.
+            // A move stays in the conversation's own root: a Briefsafe's record does not lead to a host conversation.
             Some(next) if same_root_step(d, &now, &next) => now = next,
             _ => break,
         }
@@ -93,11 +93,11 @@ pub fn moved_from(d: &Data, id: &str) -> Vec<String> {
 /// The newest session recorded for this tab that has not moved on. A tab can hold several in turn.
 pub fn session_of_tab(d: &Data, tab: &str) -> Option<String> {
     let mut best: Option<(i64, String)> = None;
-    // A tab's sessions are in the root it runs for: the host's, or its project's (as the host's terminal noted it).
-    // A project's record naming a host tab does not make that tab its own.
-    let roots: Vec<Data> = if crate::roots::is_project_root(d) { vec![d.clone()] } else {
-        match tab_project(d, tab) {
-            Some(pid) => crate::roots::Roots::new(d.clone()).projects().into_iter().filter(|(id, _)| *id == pid).map(|p| p.1).collect(),
+    // A tab's sessions are in the root it runs for: the host's, or its Briefsafe's (as the host's terminal noted it).
+    // A Briefsafe's record naming a host tab does not make that tab its own.
+    let roots: Vec<Data> = if crate::roots::is_briefsafe_root(d) { vec![d.clone()] } else {
+        match tab_briefsafe(d, tab) {
+            Some(bid) => crate::roots::Roots::new(d.clone()).briefsafes().into_iter().filter(|(id, _)| *id == bid).map(|p| p.1).collect(),
             None => vec![d.clone()],
         }
     };
@@ -106,7 +106,7 @@ pub fn session_of_tab(d: &Data, tab: &str) -> Option<String> {
         if r.get("tab").and_then(Value::as_str) != Some(tab) || r.get("movedTo").and_then(Value::as_str).is_some_and(|m| !m.is_empty()) { continue; }
         let at = r.get("lastActive").and_then(Value::as_i64).unwrap_or(0);
         let Some(id) = r.get("id").and_then(Value::as_str) else { continue };
-        // A record is its file's: the number it says is the file's name, a plain one, and of that root (a project
+        // A record is its file's: the number it says is the file's name, a plain one, and of that root (a Briefsafe
         // cannot hand its tab a host conversation's number).
         if !plain_id(id) || f.file_stem().and_then(|s| s.to_str()) != Some(id) || crate::roots::known_session(d, id).is_none_or(|k| k.root != root.root) { continue; }
         if best.as_ref().is_none_or(|(b, _)| at >= *b) { best = Some((at, id.to_string())); }
@@ -228,7 +228,7 @@ fn resumable_by(d: &Data, id: &str, saved: impl Fn(&str) -> bool) -> String {
 /// the old record says where it went.
 pub fn adopt(d: &Data, old: &str, new: &str) {
     if old == new { return; }
-    // A conversation moves within its own root: a project's stays in the project.
+    // A conversation moves within its own root: a Briefsafe's stays in the Briefsafe.
     let Some(d) = &crate::roots::known_session(d, old) else { return };
     let Some(mut from) = record_of(d, old) else { return };
     let mut to = record_of(d, new).unwrap_or_else(|| serde_json::json!({"id": new}));
@@ -243,7 +243,7 @@ pub fn adopt(d: &Data, old: &str, new: &str) {
     // The new number's start hook may have made it an empty map first; one with nodes of its own is kept.
     let empty = |p: &Path| crate::paths::read_text(p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .is_none_or(|m| m["nodes"].as_array().is_none_or(Vec::is_empty));
-    // Copied as text, the safe way in a project: never written through a link the new number's file may be.
+    // Copied as text, the safe way in a Briefsafe: never written through a link the new number's file may be.
     if empty(&map_new) && let Ok(t) = crate::paths::read_text(&map_old) { let _ = write_atomic(&map_new, t); }
     schedules::carry(&d.root, old, new);
     from["movedTo"] = Value::String(new.to_string());
@@ -265,7 +265,7 @@ pub fn locate(d: &Data, id: &str) -> String {
     }
     for from in way.iter().rev() {
         // A carried-on conversation's own transcript names itself too: that is not a move.
-        // Only within its root: a project's transcript naming a host conversation is not followed, nor written down.
+        // Only within its root: a Briefsafe's transcript naming a host conversation is not followed, nor written down.
         if let Some(next) = continued_in(d, from).filter(|n| n != from && same_root_step(d, from, n) && agent(n).is_some() && !taken(d, n, from)) { adopt(d, from, &next); return next; }
     }
     now
@@ -281,7 +281,7 @@ pub fn moved_back(d: &Data, id: &str) {
 }
 
 /// Whether the person set this Claude Code setting themselves (`language`, `statusLine`): in their own settings
-/// (`$CLAUDE_CONFIG_DIR`, else ~/.claude) or the project's in `cwd`. What Whaybench passes at the start outranks all
+/// (`$CLAUDE_CONFIG_DIR`, else ~/.claude) or the Briefsafe's in `cwd`. What Whaybench passes at the start outranks all
 /// of these, so a setting in any of them must be seen here or it is covered over.
 pub fn claude_setting_set(key: &str, cwd: &Path) -> bool {
     let own = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from)
@@ -474,7 +474,7 @@ fn older(running: &str, now: &Path) -> Option<(String, String)> {
 
 /// The same for a program with a folder for each version (Codex: `releases/<version>/bin/codex`): the paths differ in
 /// that folder alone. The build's name both share after the version is left out. Anything else says nothing: node, a
-/// project's container (podman).
+/// Briefsafe's container (podman).
 fn older_release(running: &str, now: &Path) -> Option<(String, String)> {
     let deleted = running.ends_with(" (deleted)");
     let running = Path::new(running.trim_end_matches(" (deleted)"));
@@ -523,7 +523,7 @@ fn heartbeat(p: &Path) -> bool {
 
 pub fn mark_off(d: &Data, id: &str) {
     if !plain_id(id) { return; }
-    // About an existing session only: a closed project's is left alone, not noted in the host's root.
+    // About an existing session only: a closed Briefsafe's is left alone, not noted in the host's root.
     let own = crate::roots::known_session(d, id).or_else(|| alive_dir(d).join(id).exists().then(|| d.clone()));
     if let Some(r) = own { let _ = write_atomic(&alive_dir(&r).join(id), "0"); }
 }
@@ -547,7 +547,7 @@ pub fn stop(id: &str) {
     refresh_agents();
 }
 
-/// Every recorded session, most recently active first: the host's and the open projects' for a host program.
+/// Every recorded session, most recently active first: the host's and the open Briefsafes' for a host program.
 pub fn all(d: &Data) -> Vec<Value> { listed(crate::roots::all_of(d)) }
 
 /// The sessions of this one root: what cleaning up a root may touch.
@@ -590,7 +590,7 @@ fn latest_id(d: &Data) -> Option<String> {
         let p = latest_map(r);
         let when = crate::paths::meta(&p).and_then(|m| m.modified()).ok()?;
         let id = read_json(&p)?.get("sessionId")?.as_str()?.to_string();
-        // A project's file is its agents' to write: only a plain number of a conversation of that project.
+        // A Briefsafe's file is its agents' to write: only a plain number of a conversation of that Briefsafe.
         if !plain_id(&id) || (r.root != d.root && crate::roots::known_session(d, &id).is_none_or(|k| k.root != r.root)) { return None; }
         Some((when, id))
     }).max_by_key(|x| x.0).map(|x| x.1)
@@ -719,7 +719,7 @@ mod tests {
     }
 
     #[test]
-    fn a_host_program_reaches_a_project_session_and_writes_only_to_the_project() {
+    fn a_host_program_reaches_a_briefsafe_session_and_writes_only_to_the_briefsafe() {
         use super::*;
         use crate::roots::{Stub, write_stub};
         let b = std::env::temp_dir().join(format!("wb-sess-roots-{}", std::process::id()));
@@ -728,8 +728,8 @@ mod tests {
         let stub = Stub::new(&host, "up", "Up", &b.join("work/up"));
         write_stub(&host, &stub).unwrap();
         let st = stub.stored();
-        fs::create_dir_all(st.root.join("projects/up")).unwrap();
-        fs::write(st.root.join("projects/up/project.json"), "{}").unwrap();
+        fs::create_dir_all(st.root.join("briefsafes/up")).unwrap();
+        fs::write(st.root.join("briefsafes/up/briefsafe.json"), "{}").unwrap();
         crate::roots::write_marker(&st, "up").unwrap();
         crate::roots::open_plain(&stub).unwrap();
         let pr = stub.root();
@@ -738,31 +738,31 @@ mod tests {
         write_atomic(&state_dir(&pr).join("p1.json"), r#"{"state":"working"}"#).unwrap();
         write_atomic(&sessions_dir(&host).join("h1.json"), r#"{"id":"h1","tab":"t1","lastActive":9}"#).unwrap();
 
-        // What the project's agents can leave there does not block, lead out, or pass for a session.
+        // What the Briefsafe's agents can leave there does not block, lead out, or pass for a session.
         let fifo = std::ffi::CString::new(sessions_dir(&st).join("pipe.json").to_string_lossy().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
         std::os::unix::fs::symlink(sessions_dir(&host).join("h1.json"), sessions_dir(&st).join("h2.json")).unwrap();
         fs::write(sessions_dir(&st).join("x.json"), r#"{"id":"h1"}"#).unwrap();
         let ids: Vec<String> = all(&host).iter().map(|r| r["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec!["h1", "p1"], "the host lists both, newest first");
-        assert_eq!(all(&pr).len(), 1, "a project lists only its own");
+        assert_eq!(all(&pr).len(), 1, "a Briefsafe lists only its own");
         assert_eq!(record_of(&host, "p1").unwrap()["firstPrompt"], "secret-plan-4q");
         assert_eq!(state_of(&host, "p1").as_deref(), Some("working"));
-        assert_eq!(session_of_tab(&host, "t9"), None, "a host tab is not taken by a project's record");
-        set_tab_project(&host, "t9", Some("up"));
-        assert_eq!(session_of_tab(&host, "t9").as_deref(), Some("p1"), "the project's own tab");
+        assert_eq!(session_of_tab(&host, "t9"), None, "a host tab is not taken by a Briefsafe's record");
+        set_tab_briefsafe(&host, "t9", Some("up"));
+        assert_eq!(session_of_tab(&host, "t9").as_deref(), Some("p1"), "the Briefsafe's own tab");
         mark_ended(&host, "p1");
         mark_off(&host, "p1");
         assert_eq!(state_of(&pr, "p1").as_deref(), Some("done"));
         assert_eq!(record_of(&pr, "p1").unwrap()["ended"], true);
         let _ = session_name(&host, "p1");
-        assert!(crate::paths::files_containing(&host.root, b"secret-plan-4q").is_empty(), "nothing of the project in the host's root");
+        assert!(crate::paths::files_containing(&host.root, b"secret-plan-4q").is_empty(), "nothing of the Briefsafe in the host's root");
         assert!(!sessions_dir(&host).join("p1.json").exists() && !alive_dir(&host).join("p1").exists());
         fs::remove_dir_all(&b).unwrap();
     }
 
     #[test]
-    fn a_setting_counts_in_the_project_too() {
+    fn a_setting_counts_in_the_briefsafe_too() {
         let d = std::env::temp_dir().join(format!("wb-setting-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join(".claude")).unwrap();
@@ -806,7 +806,7 @@ mod tests {
         assert_eq!(older_release("/h/.codex/releases/0.170.0-x86_64-linux/bin/codex (deleted)", now), pair("0.170.0", "0.172.0"), "its folder removed by the update");
         assert!(older_release("/h/.codex/releases/0.172.0-x86_64-linux/bin/codex (deleted)", now).is_some(), "replaced in the same place");
         assert_eq!(older_release("/usr/bin/node", Path::new("/usr/lib/node_modules/@openai/codex/bin/codex.js")), None, "a package-manager install");
-        assert_eq!(older_release("/usr/bin/podman", Path::new("/usr/bin/codex")), None, "a project's container");
+        assert_eq!(older_release("/usr/bin/podman", Path::new("/usr/bin/codex")), None, "a Briefsafe's container");
         assert_eq!(older_release("/h/a/1/bin/codex", Path::new("/h/b/2/bin/codex")), None, "two places, not two versions");
     }
 
@@ -933,7 +933,7 @@ mod tests {
         rec(&d, "b", serde_json::json!({"id":"b"}));
         rec(&d, "c", serde_json::json!({"id":"c","agent":"codex"}));
         let all = all(&d);
-        // No transcripts here (no HOME projects for these ids): "a" is not saved, so "b" has nothing behind it.
+        // No transcripts here (no HOME Briefsafes for these ids): "a" is not saved, so "b" has nothing behind it.
         assert!(ghost(&d, &all, "b"));
         assert!(!ghost(&d, &all, "c"), "Codex keeps its own conversations");
         fs::create_dir_all(alive_dir(&d)).unwrap();

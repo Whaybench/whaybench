@@ -56,8 +56,8 @@ pub fn run(d: &Data, session: &str, style: &Style, scope: Option<&str>) {
         let fields = [(wb_core::i18n::t("sessions"), session.chars().take(8).collect::<String>()), ("style", style.name.clone())];
         if level_warn { record::warn("map", "map fill", &text, &fields); } else { record::decide("map", "map fill", &text, &fields); }
     };
-    // A Briefsafe project's conversation is not handed to a worker on the host (spec 3.22).
-    if wb_core::roots::Roots::new(d.clone()).project_of(session).is_some() { log(false, "a project's session: not filled from the host".into()); return; }
+    // A Briefsafe's conversation is not handed to a worker on the host (spec 3.22).
+    if wb_core::roots::Roots::new(d.clone()).briefsafe_of(session).is_some() { log(false, "a Briefsafe's session: not filled from the host".into()); return; }
     let Some(data) = sessions::map_of(d, session) else { log(true, "no map".into()); return };
     let nodes = mapstyles::scoped(&data, scope);
     let need = mapstyles::missing(style, &nodes, s(&data, "current"));

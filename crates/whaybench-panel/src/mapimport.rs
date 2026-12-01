@@ -38,9 +38,9 @@ pub fn exported(d: &Data) -> Vec<Choice> {
 /// The maps of other sessions, each as a whole.
 pub fn other_sessions(d: &Data) -> Vec<Sessions> {
     let here = sessions::target(d);
-    // The host's own conversations: a Briefsafe project's map is never copied out of it (spec 3.22).
+    // The host's own conversations: a Briefsafe's map is never copied out of it (spec 3.22).
     let roots = wb_core::roots::Roots::new(d.clone());
-    sessions::all(d).into_iter().filter(|i| s(i, "movedTo").is_empty() && Some(s(i, "id")) != here.as_deref() && roots.project_of(s(i, "id")).is_none()).filter_map(|i| {
+    sessions::all(d).into_iter().filter(|i| s(i, "movedTo").is_empty() && Some(s(i, "id")) != here.as_deref() && roots.briefsafe_of(s(i, "id")).is_none()).filter_map(|i| {
         let id = s(&i, "id").to_string();
         let map = sessions::map_of(d, &id)?;
         let nodes = map.get("nodes")?.as_array()?;
@@ -89,7 +89,7 @@ pub fn read(d: &Data, source: &Source) -> Option<(Vec<Value>, String, String)> {
 
 /// Keeps a copy as a file of its own, with the session it came from (for its related answers). Its path.
 pub fn keep(d: &Data, nodes: &[Value], title: &str, from: &str) -> std::io::Result<PathBuf> {
-    // A project's map is kept in the project (spec 3.22).
+    // A Briefsafe's map is kept in the Briefsafe (spec 3.22).
     let d = &wb_core::roots::for_session(d, from);
     if wb_core::beneath::split(&imported_dir(d)).is_none() { fs::create_dir_all(imported_dir(d))?; }
     let path = wb_core::map::free_path(&imported_dir(d), &wb_core::map::file_name(sessions::span(d, from, nodes), None, ""));
@@ -111,7 +111,7 @@ pub fn show(d: &Data, path: &Path, title: &str, node: Option<&str>) {
     let (p, id) = (path.to_string_lossy().to_string(), app_id(&path.to_string_lossy()));
     let open = fs::read_to_string(d.layout()).is_ok_and(|t| t.contains(&format!("\"{id}#")));
     if open { status::focus_app(d, &id); }
-    // A project's map: its title is read from the file, not put on the command line (logged by the host).
+    // A Briefsafe's map: its title is read from the file, not put on the command line (logged by the host).
     else { crate::common::open_panel(d, &["map", &format!("@{p}"), if wb_core::beneath::split(path).is_some() { "" } else { title }]); }
     if let Some(n) = node { let (d2, key, n2) = (d.clone(), message_key(&p), n.to_string()); gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(if open { 100 } else { 1500 }), move || status::send(&d2, &key, json!({"do": "pick", "node": n2}))); }
 }
@@ -119,7 +119,7 @@ pub fn show(d: &Data, path: &Path, title: &str, node: Option<&str>) {
 /// Brings a source in: kept as a file, shown in a read-only panel.
 pub fn bring_in(d: &Data, source: &Source) {
     let Some((nodes, title, from)) = read(d, source) else { status::say(d, i18n::t("import-failed-no-map"), 6); return };
-    // A file in a project's open place is kept in that project, whatever it says it came from.
+    // A file in a Briefsafe's open place is kept in that Briefsafe, whatever it says it came from.
     let at = match source { Source::File(p) => wb_core::beneath::split(p).map(|(r, _)| Data::new(r)), Source::Session(..) => None };
     match keep(at.as_ref().unwrap_or(d), &nodes, &title, &from) {
         Ok(path) => {

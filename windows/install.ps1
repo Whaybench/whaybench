@@ -98,7 +98,7 @@ if ($LASTEXITCODE -ne 0) { Fail "Setup in $Distro stopped. Run Setup again to co
 # systemd and the default account apply from the next start of the distribution.
 & $wsl --terminate $Distro *> $null
 
-# The work disk: ~/work on work.vhdx beside the distribution, so the projects stay when Whaybench or the distribution
+# The work disk: ~/work on work.vhdx beside the distribution, so the Briefsafes stay when Whaybench or the distribution
 # is removed, and on btrfs, so working copies share their data. Attaching a disk to WSL needs administrator rights:
 # once here (Windows asks), and at each start through the scheduled task Whaybench\MountWork, which only attaches the
 # disk: nothing runs inside the distribution with those rights (an agent can be root there). Mounting it on ~/work is

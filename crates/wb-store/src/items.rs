@@ -1,4 +1,4 @@
-//! The project map: JSON the AI writes, each write recording what changed.
+//! The Briefsafe map: JSON the AI writes, each write recording what changed.
 use serde_json::{Value, json};
 
 use crate::{Res, Store, arr, by_id, history::diff_objs, new_id, now_ms, read, s, write_json};
@@ -15,20 +15,20 @@ fn merge(into: &mut Value, from: &Value) {
 fn empty(v: Option<&Value>) -> bool { v.is_none_or(|x| x.is_null() || x.as_str() == Some("")) }
 
 impl Store {
-    pub fn project_map(&self, pid: &str) -> Value {
-        read(&self.pdir(pid).join("map.json")).filter(|m| m.get("version") == Some(&json!(2))).unwrap_or_else(|| json!({"version": 2, "areas": [], "items": []}))
+    pub fn briefsafe_map(&self, bid: &str) -> Value {
+        read(&self.bdir(bid).join("map.json")).filter(|m| m.get("version") == Some(&json!(2))).unwrap_or_else(|| json!({"version": 2, "areas": [], "items": []}))
     }
 
     /// Upserts areas and items by id; `remove` drops items and their children.
-    pub fn map_put(&self, pid: &str, data: &Value, session: &str) -> Res<Value> {
-        if self.get_project(pid).is_none() { return Err(format!("no project: {pid}")); }
+    pub fn map_put(&self, bid: &str, data: &Value, session: &str) -> Res<Value> {
+        if self.get_briefsafe(bid).is_none() { return Err(format!("no Briefsafe: {bid}")); }
         // Read, merge and write as one step: two sessions putting at once would each write the map without the other's
         // change. Released when the file closes, at the end of this call.
-        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.pdir(pid).join("map.lock")).map_err(|e| e.to_string())?;
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.bdir(bid).join("map.lock")).map_err(|e| e.to_string())?;
         lock.lock().map_err(|e| e.to_string())?;
         // Moved while this waited (a convert): not written where it no longer is.
-        if self.get_project(pid).is_none() { return Err(format!("no project: {pid}")); }
-        let m = self.project_map(pid);
+        if self.get_briefsafe(bid).is_none() { return Err(format!("no Briefsafe: {bid}")); }
+        let m = self.briefsafe_map(bid);
         let (old_items, old_areas) = (by_id(arr(&m, "items")), by_id(arr(&m, "areas")));
         let mut areas = old_areas.clone();
         for a in arr(data, "areas") {
@@ -69,16 +69,16 @@ impl Store {
         }
         let item_list: Vec<Value> = items.values().filter(|i| !gone.iter().any(|g| g == s(i, "id"))).cloned().collect();
         let out = json!({"version": 2, "areas": area_list, "items": item_list});
-        write_json(&self.pdir(pid).join("map.json"), &out)?;
+        write_json(&self.bdir(bid).join("map.json"), &out)?;
         let mut changes = diff_objs("area", &old_areas, &by_id(arr(&out, "areas")));
         changes.extend(diff_objs("item", &old_items, &by_id(arr(&out, "items"))));
-        self.log_items(pid, "map", changes, session, s(data, "note"))?;
+        self.log_items(bid, "map", changes, session, s(data, "note"))?;
         Ok(json!({"areas": arr(&out, "areas").len(), "items": arr(&out, "items").len(), "removed": gone.len()}))
     }
 
-    /// Starts a project's map from a conversation map: an area, its nodes as items in their tree, each pointing back at
+    /// Starts a Briefsafe's map from a conversation map: an area, its nodes as items in their tree, each pointing back at
     /// the copy they came from. The AI goes on from there.
-    pub fn map_from_nodes(&self, pid: &str, nodes: &[Value], title: &str, file: &str) -> Res<Value> {
+    pub fn map_from_nodes(&self, bid: &str, nodes: &[Value], title: &str, file: &str) -> Res<Value> {
         let ids: Vec<&str> = nodes.iter().map(|n| s(n, "id")).collect();
         let items: Vec<Value> = nodes.iter().map(|n| {
             let open = wb_core::map::is_open(n);
@@ -88,7 +88,7 @@ impl Store {
             if !s(n, "reason").is_empty() { item["reason"] = json!(s(n, "reason")); }
             item
         }).collect();
-        self.map_put(pid, &json!({"areas": [{"id": "imported", "title": title}], "items": items}), "")
+        self.map_put(bid, &json!({"areas": [{"id": "imported", "title": title}], "items": items}), "")
     }
 }
 
@@ -99,7 +99,7 @@ mod map_from_nodes_tests {
     #[test]
     fn sessions_writing_the_map_at_once_lose_nothing() {
         let st = scratch("race");
-        st.create_project("p", "Test", "", "", Vec::new(), false).unwrap();
+        st.create_briefsafe("p", "Test", "", Vec::new()).unwrap();
         st.map_put("p", &json!({"areas": [{"id": "ar", "title": "Area"}]}), "").unwrap();
         let root = st.data.root.clone();
         let threads: Vec<_> = (0..8).map(|t| { let root = root.clone(); std::thread::spawn(move || {
@@ -107,15 +107,15 @@ mod map_from_nodes_tests {
             for i in 0..15 { st.map_put("p", &json!({"items": [{"id": format!("{t}-{i}"), "area": "ar", "text": "x", "stage": "idea"}]}), &format!("s{t}")).unwrap(); }
         }) }).collect();
         for t in threads { t.join().unwrap(); }
-        assert_eq!(arr(&st.project_map("p"), "items").len(), 8 * 15);
+        assert_eq!(arr(&st.briefsafe_map("p"), "items").len(), 8 * 15);
     }
     #[test]
-    fn a_conversation_map_starts_a_project_map() {
+    fn a_conversation_map_starts_a_briefsafe_map() {
         let st = scratch("mf");
-        st.create_project("p", "Test", "", "", Vec::new(), false).unwrap();
+        st.create_briefsafe("p", "Test", "", Vec::new()).unwrap();
         let nodes = vec![json!({"id":"a","label":"top","isOpen":true}), json!({"id":"b","parent":"a","label":"bottom","state":"dropped","reason":"why"}), json!({"id":"c","parent":"outside","label":"apart","state":"doing"})];
         st.map_from_nodes("p", &nodes, "title", "/x.json").unwrap();
-        let m = st.project_map("p");
+        let m = st.briefsafe_map("p");
         assert_eq!(s(&arr(&m, "areas")[0], "title"), "title");
         let items = arr(&m, "items");
         assert_eq!(items.len(), 3);

@@ -118,7 +118,7 @@ fn watch(key: &str, folders: &[(std::path::PathBuf, &[&str])], ms: u64, make: bo
                 return;
             }
             // A file is read once written (ChangesDoneHint), not as it is made and still empty; a folder or a link made
-            // is news at once (a new theme's; a project opening makes a link in cache/open).
+            // is news at once (a new theme's; a Briefsafe opening makes a link in cache/open).
             let made_folder = event == E::Created && matches!(file.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, None::<&gio::Cancellable>), gio::FileType::Directory | gio::FileType::SymbolicLink);
             if !made_folder && !matches!(event, E::ChangesDoneHint | E::Deleted | E::MovedIn | E::MovedOut | E::Renamed) { return; }
             let named = |x: Option<&gio::File>| x.and_then(|x| x.basename()).is_some_and(|b| names.is_empty() || names.iter().any(|n| b.as_os_str() == n.as_str()));
@@ -129,15 +129,15 @@ fn watch(key: &str, folders: &[(std::path::PathBuf, &[&str])], ms: u64, make: bo
     WATCHES.with(|w| { w.borrow_mut().insert(key.to_string(), monitors); });
 }
 
-/// The folders a panel's lists are made from: the add-ons, where projects open, and each root (the host's and each open
-/// project's) with its own files, its cache, the agents' states, the session records, the asks, the usage and the
+/// The folders a panel's lists are made from: the add-ons, where Briefsafes open, and each root (the host's and each open
+/// Briefsafe's) with its own files, its cache, the agents' states, the session records, the asks, the usage and the
 /// update. Changes anywhere there are few and small; a panel reads its lists again, and draws only what changed.
 pub fn data_folders(d: &Data) -> Vec<(std::path::PathBuf, &'static [&'static str])> {
     let mut f: Vec<(std::path::PathBuf, &'static [&'static str])> = vec![(d.root.join("addons/themes"), &[]),
         (d.root.join("addons/map-styles"), &[]), (d.root.join("addons/languages"), &[]), (d.root.join("addons/agents"), &[]),
         (d.root.join("addons"), &["themes-default-settings.json", "addon-trust.json"]), (d.cache().join("open"), &[]),
-        // Briefsafe projects' names and places.
-        (d.root.join("projects"), &[])];
+        // Briefsafes' names and places.
+        (d.root.join("briefsafes"), &[])];
     for r in wb_core::roots::all_of(d) {
         // Each root's own files (maps, names, focus, settings), and in its cache only the files read there: the status
         // message, the running program, the release found, the browser chosen. Not the add-on agents' heartbeats
@@ -178,7 +178,7 @@ thread_local! {
 
 /// An ask's card goes when its hook's process ends (a tab closed, the agent stopped) or its time runs out, though no
 /// file changes then: `f` is called at each. The process's end is told by the system (a pidfd), the time by a timer set
-/// once; a project's hook runs where its process cannot be seen here, so its time alone.
+/// once; a Briefsafe's hook runs where its process cannot be seen here, so its time alone.
 pub fn follow_asks(d: &Data, f: &Rc<dyn Fn()>) {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     for a in wb_core::ask::pending_all(d) {
@@ -190,7 +190,7 @@ pub fn follow_asks(d: &Data, f: &Rc<dyn Fn()>) {
             let f = f.clone();
             glib::timeout_add_local_once(Duration::from_millis(left), move || f());
         }
-        // A project's hook may run in a container: its number means nothing here, its time alone ends it.
+        // A Briefsafe's hook may run in a container: its number means nothing here, its time alone ends it.
         if wb_core::ask::root_of(d, a["id"].as_str().unwrap_or("")).is_some_and(|r| r != d.root) { continue; }
         let Some(pid) = a["pid"].as_i64().filter(|p| std::path::Path::new(&format!("/proc/{p}")).exists()) else { continue };
         // Safety: pidfd_open on a process number; the descriptor it gives is ours alone.
@@ -244,7 +244,7 @@ pub fn follow_agents() {
 }
 
 /// Runs `f` now and whenever the data a panel shows changes (`data_folders` and the panel's own `extra`, asked again
-/// each time), as the system tells; watched again when projects open or close or a watched folder appears or goes.
+/// each time), as the system tells; watched again when Briefsafes open or close or a watched folder appears or goes.
 pub type Extra = fn(&Data) -> Vec<(std::path::PathBuf, &'static [&'static str])>;
 /// Changes within `ms` of the first are taken as one: 250 ms, or less for what the person waits on.
 pub fn follow_data(key: &str, d: &Data, ms: u64, extra: Extra, f: Rc<dyn Fn()>) {
@@ -263,7 +263,7 @@ fn arm_data(key: String, d: Data, extra: Extra, ms: u64, f: Rc<dyn Fn()>) {
     let seen = seen_of(&folders);
     let (k2, d2) = (key.clone(), d.clone());
     // The folders compared after `f` ran: what it drew may name new ones (the files panel's). Folders not there are not
-    // made (a project closing meanwhile would find one in its way): a parent is watched.
+    // made (a Briefsafe closing meanwhile would find one in its way): a parent is watched.
     let run = once_soon(ms, Rc::new(move || {
         f();
         // New folders watched, then read once more: what was written in them before the watch is not missed.

@@ -7,7 +7,7 @@ restart Whaybench with your conversation tabs open or save a picture of the wind
 
 The first layout puts **Conversation map**, **Sessions**, and **Input** on the left, **View** in the middle, and your
 conversation tabs above **Answer** on the right. **Files** shares a panel with **Sessions**. **Notifications** and
-**Project** share a panel with **View**.
+**Briefsafe** share a panel with **View**.
 
 Drag a panel by its title bar. It snaps near the window margins and the edges of other panels. Drop it in free space
 to place it on its own. Drag an edge or corner to resize it. Panels that share the edge resize together.
@@ -74,7 +74,7 @@ Standard panels such as **Files** open again, even if you close them before rest
 open come back. Detached windows close when Whaybench exits.
 
 Conversation tabs reopen in order. An empty tab reopens with the agent it had. A Claude Code session that carries on in
-the background reattaches to its tab. Other agents reopen from the saved conversation. If a project is closed, Whaybench
+the background reattaches to its tab. Other agents reopen from the saved conversation. If a Briefsafe is closed, Whaybench
 skips its tabs.
 
 ## Choose and edit a theme
@@ -126,6 +126,6 @@ existing file at that path before capture. It prints the path on success. If it 
 window into view and try again.
 
 > [!NOTE]
-> Whaybench removes its screenshots ten minutes after they are taken while a [Briefsafe project](briefsafe.md) is open
+> Whaybench removes its screenshots ten minutes after they are taken while a [Briefsafe](briefsafe.md) is open
 > or one of its pages is in **View**, whatever panel they show. Copy one elsewhere to keep it.
 

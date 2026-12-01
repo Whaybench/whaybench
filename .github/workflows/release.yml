@@ -72,7 +72,7 @@ jobs:
         run: |
           dir=whaybench-x86_64-linux
           mkdir "$dir"
-          cp target/release/{whaybench,whaybench-panel,whaybench-term,whaybench-view,whaybench-project,whaybench-files} LICENSE NOTICE README.md "$dir"/
+          cp target/release/{whaybench,whaybench-panel,whaybench-term,whaybench-view,whaybench-briefsafe,whaybench-files} LICENSE NOTICE README.md "$dir"/
           cp alacritty-src/target/release/alacritty THIRD-PARTY-LICENSES.html ALACRITTY-THIRD-PARTY-LICENSES.html "$dir"/
           cp alacritty-src/LICENSE-APACHE "$dir"/ALACRITTY-LICENSE-APACHE
           cp alacritty-src/LICENSE-MIT "$dir"/ALACRITTY-LICENSE-MIT

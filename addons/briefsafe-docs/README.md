@@ -1,16 +1,16 @@
-# Making a project document template
+# Making a Briefsafe document template
 
-A project document template is an add-on: one folder, one document.
+A Briefsafe document template is an add-on: one folder, one document.
 
 ```
-<data folder>/addons/project-docs/<template id>/
+<data folder>/addons/briefsafe-docs/<template id>/
   <document name>.md     the template the AI fills in
   <document name>.docx   the original, if there is one
 ```
 
 - `<template id>` is the folder name: lowercase letters, digits and `-`.
-- One document per folder. The file name is the tab name in the project panel. A language add-on can translate it with the key `doc-<template id>`.
-- A folder appears in the project panel's `+ Document` list. Deleting it removes it from the list; documents already added to a project stay.
+- One document per folder. The file name is the tab name in the Briefsafe panel. A language add-on can translate it with the key `doc-<template id>`.
+- Each folder is copied into a Briefsafe when the Briefsafe is made, and appears in that Briefsafe's `+ Document` list. Deleting it leaves Briefsafes made before unchanged.
 
 ## In Markdown
 
@@ -32,6 +32,6 @@ In a spreadsheet, each sheet becomes one section with one table.
 
 Conversion carries the structure only. Fonts, colours, column widths, headers and footers are lost, and merged cells can leave rows with a different number of columns.
 
-## After it is in a project
+## After it is in a Briefsafe
 
-Only the AI edits project documents. People ask through `[Request change]` in the panel. To follow the look of the original, say so; the AI is given where the original is.
+Only the AI edits Briefsafe documents. People ask through `[Request change]` in the panel. To follow the look of the original, say so; the AI is given where the original is.

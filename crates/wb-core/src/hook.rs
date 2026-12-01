@@ -664,7 +664,7 @@ pub fn agent_process() -> Option<(u32, u64)> {
 
 /// Whether the agent this hook runs under is the one tab `tab` runs, not one another agent started there: no other
 /// agent (a process whose hooks noted it) stands between it and the tab's program. A launcher that is no agent (a
-/// node wrapper) does not count; where the tab's program is not seen (a project's container) it is taken as the tab's.
+/// node wrapper) does not count; where the tab's program is not seen (a Briefsafe's container) it is taken as the tab's.
 /// The tab's program is told by the variable it gives its agent, else by its note (in the host's root only).
 fn agent_runs_tab(data: &Path, tab: &str) -> bool {
     let file = crate::sessions::tab_file(&crate::paths::Data::new(data.to_path_buf()), tab);

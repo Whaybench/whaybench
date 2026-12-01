@@ -24,7 +24,7 @@ say "account $user"
 id "$user" >/dev/null 2>&1 || useradd -m "$user"
 # Out of wheel too, should Fedora's first-start setup have made the account before this ran.
 gpasswd -d "$user" wheel >/dev/null 2>&1 || true
-# Briefsafe projects run in rootless podman containers, which need the account's own range of user ids. useradd gives
+# Briefsafes run in rootless podman containers, which need the account's own range of user ids. useradd gives
 # one; an account made otherwise gets it here.
 grep -q "^$user:" /etc/subuid || usermod --add-subuids 524288-589823 "$user"
 grep -q "^$user:" /etc/subgid || usermod --add-subgids 524288-589823 "$user"
@@ -45,10 +45,10 @@ say "packages"
 # panels draw as icons (a file, a folder); default-fonts-other-sans has the scripts Noto Sans leaves out (Arabic,
 # Hebrew, Thai, Indic). dbus-send (dbus-tools) is how Whaybench finds a running fcitx5 to join (start.rs): without it
 # every start would start another one. awk is for the Codex and Whaybench installers, git for Claude Code's plugin
-# marketplace; Fedora's WSL image has neither. podman runs Briefsafe projects' agents in containers, and gnome-keyring
-# keeps the token they sign in with (the Secret Service; WSL has no desktop to bring one); gocryptfs encrypts a project's
-# data, and fuser (psmisc) tells whether a program still works in a project's folder before it is restored.
-# dbus-daemon carries what a project's own browser shows to its agents.
+# marketplace; Fedora's WSL image has neither. podman runs Briefsafes' agents in containers, and gnome-keyring
+# keeps the token they sign in with (the Secret Service; WSL has no desktop to bring one); gocryptfs encrypts a Briefsafe's
+# data, and fuser (psmisc) tells whether a program still works in a Briefsafe's folder before it is restored.
+# dbus-daemon carries what a Briefsafe's own browser shows to its agents.
 dnf install -y -q webkitgtk6.0 wl-clipboard firefox google-noto-sans-fonts google-noto-sans-cjk-fonts google-noto-color-emoji-fonts default-fonts-other-sans dbus-tools dbus-daemon minisign curl gawk git-core procps-ng btrfs-progs xfsprogs podman gnome-keyring gocryptfs psmisc
 # fcitx5 without its weak dependencies: its setting program (Whaybench has its own) and the GTK and Qt input modules.
 # The apps inside Whaybench type through the compositor (Wayland text-input).
@@ -145,7 +145,7 @@ mount)
     dev=$(blkid -L "$label") || { echo "whaybench-work-disk: work disk not attached" >&2; exit 3; }
     type=$(blkid -o value -s TYPE "$dev")
     opts=noatime
-    # user_subvol_rm_allowed: a Briefsafe project's snapshots past the 30 kept are deleted by the user, not root.
+    # user_subvol_rm_allowed: a Briefsafe's snapshots past the 30 kept are deleted by the user, not root.
     if [ "$type" = btrfs ]; then modprobe btrfs 2>/dev/null || true; opts="$opts,compress=zstd:1,discard=async,user_subvol_rm_allowed"; fi
     install -d -m 0755 "$disk"
     mountpoint -q "$disk" || mount -o "$opts" "$dev" "$disk"

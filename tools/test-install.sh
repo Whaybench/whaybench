@@ -54,7 +54,7 @@ check "mint, own firefox" 'ID=linuxmint\nID_LIKE="ubuntu debian"\n' 'wl-clipboar
 
 # --rollback, in a made-up home: it goes back only to a version that is whole and runs.
 home="$t/home"; vers="$home/.local/lib/whaybench-versions"; lib="$home/.local/lib/whaybench"
-programs="whaybench whaybench-panel whaybench-term whaybench-view whaybench-project whaybench-files alacritty"
+programs="whaybench whaybench-panel whaybench-term whaybench-view whaybench-briefsafe whaybench-files alacritty"
 fresh() {
     rm -rf "$home"; mkdir -p "$vers/1" "$vers/2"
     for f in $programs; do printf '#!/bin/sh\necho whaybench 1\n' > "$vers/1/$f"; chmod +x "$vers/1/$f"; done

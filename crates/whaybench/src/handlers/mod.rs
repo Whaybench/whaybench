@@ -318,9 +318,9 @@ mod tests {
     struct OneWindow { go: mpsc::Sender<bool>, done: mpsc::Receiver<Vec<String>>, app: std::thread::JoinHandle<()> }
     impl OneWindow {
         /// With the globals it was offered.
-        fn seen(state: &mut crate::App, events: &mut Loop, project: Option<&str>, app_id: &str) -> (Self, Vec<String>) {
+        fn seen(state: &mut crate::App, events: &mut Loop, briefsafe: Option<&str>, app_id: &str) -> (Self, Vec<String>) {
             let (server, client) = std::os::unix::net::UnixStream::pair().unwrap();
-            let who = crate::state::ClientState { project: project.map(String::from), ..Default::default() };
+            let who = crate::state::ClientState { briefsafe: briefsafe.map(String::from), ..Default::default() };
             state.display_handle.insert_client(server, std::sync::Arc::new(who)).unwrap();
             let ((tx, done), (go, wait)) = (mpsc::channel(), mpsc::channel::<bool>());
             let id = app_id.to_string();
@@ -351,7 +351,7 @@ mod tests {
             let names = until(&done, state, events);
             (OneWindow { go, done, app }, names)
         }
-        fn open(state: &mut crate::App, events: &mut Loop, project: Option<&str>, app_id: &str) -> Self { Self::seen(state, events, project, app_id).0 }
+        fn open(state: &mut crate::App, events: &mut Loop, briefsafe: Option<&str>, app_id: &str) -> Self { Self::seen(state, events, briefsafe, app_id).0 }
         fn dialog(&self, state: &mut crate::App, events: &mut Loop) { self.go.send(true).unwrap(); until(&self.done, state, events); }
         fn close(self, state: &mut crate::App, events: &mut Loop) {
             self.go.send(false).unwrap();
@@ -360,24 +360,24 @@ mod tests {
         }
     }
 
-    /// What a project's program connects with: the same window system as the host's apps, without what types, composes
-    /// or draws as Whaybench's own parts; and its window is the project's browser, whatever it calls itself.
+    /// What a Briefsafe's program connects with: the same window system as the host's apps, without what types, composes
+    /// or draws as Whaybench's own parts; and its window is the Briefsafe's browser, whatever it calls itself.
     #[test]
-    fn a_projects_program_gets_a_window_and_no_more() {
+    fn a_briefsafes_program_gets_a_window_and_no_more() {
         let dir = tempfile::tempdir().unwrap();
         let (mut events, mut state) = start(&wb_core::paths::Data::new(dir.path().to_path_buf()));
         let (_up, names) = OneWindow::seen(&mut state, &mut events, Some("up"), crate::state::STATUS_APP);
         for kept in ["zwlr_layer_shell_v1", "zwp_virtual_keyboard_manager_v1", "zwp_input_method_manager_v2"] { assert!(!names.iter().any(|n| n == kept), "{kept}"); }
         assert!(names.iter().any(|n| n == "xdg_wm_base") && names.iter().any(|n| n == "zwp_text_input_manager_v3"), "a window, and text composed for it: {names:?}");
         let keys: Vec<String> = state.surface.panels.iter().flat_map(|p| p.tabs.iter().map(|t| t.key.clone())).collect();
-        assert_eq!(keys, ["org.mozilla.firefox.p-up#1"], "the project's browser, not the status line it named itself");
+        assert_eq!(keys, ["org.mozilla.firefox.p-up#1"], "the Briefsafe's browser, not the status line it named itself");
         assert!(state.status.is_none());
         let (_host, names) = OneWindow::seen(&mut state, &mut events, None, crate::state::STATUS_APP);
         assert!(names.iter().any(|n| n == "zwlr_layer_shell_v1") && state.status.is_some(), "an app of the host's as before");
         // (Without fcitx5 nobody is offered the two that type: what withholds them is asked itself.)
-        let of = |state: &mut crate::App, project: Option<&str>| {
+        let of = |state: &mut crate::App, briefsafe: Option<&str>| {
             let (server, _client) = std::os::unix::net::UnixStream::pair().unwrap();
-            state.display_handle.insert_client(server, std::sync::Arc::new(crate::state::ClientState { project: project.map(String::from), ..Default::default() })).unwrap()
+            state.display_handle.insert_client(server, std::sync::Arc::new(crate::state::ClientState { briefsafe: briefsafe.map(String::from), ..Default::default() })).unwrap()
         };
         assert!(!crate::state::host_client(&of(&mut state, Some("up"))) && crate::state::host_client(&of(&mut state, None)));
     }
@@ -387,14 +387,14 @@ mod tests {
     const TERM: &str = "whaybench-term#1";
     const VIEW: &str = "dev.whaybench.view#1";
 
-    /// A desk with one conversation tab, the project of which can be changed.
+    /// A desk with one conversation tab, the Briefsafe of which can be changed.
     struct Desk { _dir: tempfile::TempDir, data: wb_core::paths::Data, events: Loop, state: crate::App, apps: Vec<OneWindow> }
     impl Desk {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
             let data = wb_core::paths::Data::new(dir.path().to_path_buf());
             std::fs::create_dir_all(dir.path().join("cache/term")).unwrap();
-            // Two projects open in their containers, and one that runs without one.
+            // Two Briefsafes open in their containers, and one that runs without one.
             for id in ["up", "two", "plain"] {
                 let s = wb_core::roots::Stub::new(&data, id, id, &dir.path().join(id));
                 wb_core::roots::write_stub(&data, &s).unwrap();
@@ -404,12 +404,12 @@ mod tests {
             let (events, state) = start(&data);
             Desk { _dir: dir, data, events, state, apps: Vec::new() }
         }
-        fn open(&mut self, project: Option<&str>, app: &str) -> usize { let w = OneWindow::open(&mut self.state, &mut self.events, project, app); self.apps.push(w); self.apps.len() - 1 }
+        fn open(&mut self, briefsafe: Option<&str>, app: &str) -> usize { let w = OneWindow::open(&mut self.state, &mut self.events, briefsafe, app); self.apps.push(w); self.apps.len() - 1 }
         fn host(&mut self) { self.open(None, wb_core::view::FIREFOX_APP); }
         fn up(&mut self) -> usize { self.open(Some("up"), "x") }
         fn term(&mut self) { self.open(None, "whaybench-term-t1"); }
-        /// The conversation is one of this project's; none: the host's.
-        fn choose(&mut self, project: Option<&str>) { assert!(wb_core::sessions::set_tab_project(&self.data, "t1", project)); self.state.sync_focus(); }
+        /// The conversation is one of this Briefsafe's; none: the host's.
+        fn choose(&mut self, briefsafe: Option<&str>) { assert!(wb_core::sessions::set_tab_briefsafe(&self.data, "t1", briefsafe)); self.state.sync_focus(); }
         /// The person presses on the panel that shows this tab.
         fn press(&mut self, key: &str) {
             let pid = self.state.surface.panels.iter().find(|p| p.tab().key == key).map(|p| p.pid).unwrap_or_else(|| panic!("{key} is not in front"));
@@ -430,11 +430,11 @@ mod tests {
             let id = self.state.keys_tab();
             self.state.surface.panels.iter().flat_map(|p| p.tabs.iter()).find(|t| Some(t.id) == id).map(|t| t.key.clone()).unwrap_or_default()
         }
-        fn asked(&mut self, ago: u64) { self.state.browsers.ask_at(&wb_core::view::project_browser_app("up"), std::time::Instant::now().checked_sub(std::time::Duration::from_secs(ago)).unwrap()); }
+        fn asked(&mut self, ago: u64) { self.state.browsers.ask_at(&wb_core::view::briefsafe_browser_app("up"), std::time::Instant::now().checked_sub(std::time::Duration::from_secs(ago)).unwrap()); }
     }
 
     #[test]
-    fn a_projects_browser_comes_up_with_its_conversation() {
+    fn a_briefsafes_browser_comes_up_with_its_conversation() {
         let mut d = Desk::new();
         d.host();
         d.term();
@@ -457,14 +457,14 @@ mod tests {
         assert!(d.shows(HOST) && d.keys() == HOST, "not followed under the hands");
         d.press(TERM);
         assert!(d.shows(UP) && d.keys() == TERM, "but once the keyboard is elsewhere");
-        // A window of the chosen project that opens while the person types in the host's browser.
+        // A window of the chosen Briefsafe that opens while the person types in the host's browser.
         d.close(up);
         d.choose(None);
         d.choose(Some("up"));
         d.press(HOST);
         d.up();
         assert!(d.shows(HOST) && d.keys() == HOST, "a window that opens waits");
-        d.state.front_project_browser("up");
+        d.state.front_briefsafe_browser("up");
         assert!(d.shows(HOST) && d.keys() == HOST, "and what its agents ask for");
         d.press(TERM);
         assert!(d.shows(UP) && d.keys() == TERM, "both come up once the keyboard is elsewhere");
@@ -473,14 +473,14 @@ mod tests {
         let p = d.state.surface.get_mut(pid).unwrap();
         p.active = p.tabs.iter().position(|t| t.key == HOST).unwrap();
         d.press(HOST);
-        d.state.front_project_browser("up");
+        d.state.front_briefsafe_browser("up");
         assert!(d.shows(HOST) && d.keys() == HOST, "asked for, it waits");
         d.press(TERM);
         assert!(d.shows(UP) && d.keys() == TERM, "and comes up");
     }
 
     #[test]
-    fn a_projects_window_opens_in_front_of_the_view_without_the_keys() {
+    fn a_briefsafes_window_opens_in_front_of_the_view_without_the_keys() {
         let mut d = Desk::new();
         d.open(None, "dev.whaybench.view");
         d.term();
@@ -498,11 +498,11 @@ mod tests {
         // The tab it would cover is the one typed in.
         d = Desk::new();
         d.term();
-        d.open(None, "dev.whaybench.project");
+        d.open(None, "dev.whaybench.briefsafe");
         d.choose(Some("up"));
-        d.press("dev.whaybench.project#1");
+        d.press("dev.whaybench.briefsafe#1");
         d.up();
-        assert!(d.shows("dev.whaybench.project#1") && d.keys() == "dev.whaybench.project#1", "never over the tab typed in");
+        assert!(d.shows("dev.whaybench.briefsafe#1") && d.keys() == "dev.whaybench.briefsafe#1", "never over the tab typed in");
         d.press(TERM);
         assert!(d.shows(UP) && d.keys() == TERM, "after it");
     }
@@ -554,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dialog_of_a_projects_browser_does_not_cover_the_screen() {
+    fn a_dialog_of_a_briefsafes_browser_does_not_cover_the_screen() {
         for all in [800.0, 1500.0] { assert!(crate::browsers::room(true, 5000, all) <= all - 80.0); }
         assert_eq!(crate::browsers::room(false, 5000, 800.0), 5000.0, "a host's as it asks");
     }
@@ -569,7 +569,7 @@ mod tests {
         d.press(UP);
         assert_eq!(d.keys(), UP);
         d.close(up);
-        assert_eq!(d.keys(), "", "the next tab is another project's: what is typed goes nowhere");
+        assert_eq!(d.keys(), "", "the next tab is another Briefsafe's: what is typed goes nowhere");
         // With the view in the panel it comes up, and may have them.
         d = Desk::new();
         d.open(None, "dev.whaybench.view");
@@ -581,7 +581,7 @@ mod tests {
         assert_eq!(d.keys(), UP);
         d.close(up);
         assert!(d.shows(VIEW) && d.keys() == VIEW);
-        // One that had not the keyboard changes nothing, and a conversation that ends gives none to a project's page.
+        // One that had not the keyboard changes nothing, and a conversation that ends gives none to a Briefsafe's page.
         d = Desk::new();
         d.host();
         let up = d.up();
@@ -598,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn where_the_host_has_no_browser_the_view_stands_in_and_the_projects_comes_back() {
+    fn where_the_host_has_no_browser_the_view_stands_in_and_the_briefsafes_comes_back() {
         let mut d = Desk::new();
         d.open(None, "dev.whaybench.view");
         d.term();
@@ -606,13 +606,13 @@ mod tests {
         d.up();
         assert!(d.shows(UP));
         d.choose(None);
-        assert!(d.shows(VIEW), "not the project's page beside a host conversation");
+        assert!(d.shows(VIEW), "not the Briefsafe's page beside a host conversation");
         d.choose(Some("up"));
         assert!(d.shows(UP), "back with its conversation");
     }
 
     #[test]
-    fn a_floating_place_saved_for_a_projects_browser_is_not_taken_over_another_place() {
+    fn a_floating_place_saved_for_a_briefsafes_browser_is_not_taken_over_another_place() {
         let mut d = Desk::new();
         d.host();
         d.term();
@@ -629,10 +629,10 @@ mod tests {
         let mut d = Desk::new();
         d.term();
         d.choose(Some("plain"));
-        assert_eq!(wb_core::view::chosen_browser(&d.data), wb_core::view::FIREFOX_APP, "a project without a container has none of its own");
-        assert!(!d.state.toggle_project_browser());
+        assert_eq!(wb_core::view::chosen_browser(&d.data), wb_core::view::FIREFOX_APP, "a Briefsafe without a container has none of its own");
+        assert!(!d.state.toggle_briefsafe_browser());
         d.choose(Some("up"));
-        assert_eq!(wb_core::view::chosen_browser(&d.data), wb_core::view::project_browser_app("up"));
+        assert_eq!(wb_core::view::chosen_browser(&d.data), wb_core::view::briefsafe_browser_app("up"));
         d.choose(None);
         assert_eq!(wb_core::view::chosen_browser(&d.data), wb_core::view::FIREFOX_APP);
     }
@@ -655,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_without_a_container_leaves_the_hosts_browser_alone() {
+    fn a_briefsafe_without_a_container_leaves_the_hosts_browser_alone() {
         let mut d = Desk::new();
         d.open(None, "dev.whaybench.view");
         d.host();
@@ -717,12 +717,12 @@ mod tests {
         d.press(TERM);
         d.choose(Some("up"));
         assert!(d.shows(VIEW), "the person chose it meanwhile");
-        // Two windows of one project: the one in front stays when its agents open a page.
+        // Two windows of one Briefsafe: the one in front stays when its agents open a page.
         d.press_tab(UP);
         d.up();
         d.press_tab(UP);
         d.press(TERM);
-        d.state.front_project_browser("up");
+        d.state.front_briefsafe_browser("up");
         assert!(d.shows(UP));
     }
 
@@ -740,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hosts_browser_waits_while_the_person_types_for_a_project() {
+    fn the_hosts_browser_waits_while_the_person_types_for_a_briefsafe() {
         let mut d = Desk::new();
         d.host();
         d.term();
@@ -749,7 +749,7 @@ mod tests {
         d.press(UP);
         d.state.focus_app(wb_core::view::FIREFOX_APP);
         assert!(d.shows(UP) && d.keys() == UP, "a host's agent opens a page");
-        // A panel opened by a program has had the keys since: the host's page takes them no more by itself than the project's.
+        // A panel opened by a program has had the keys since: the host's page takes them no more by itself than the Briefsafe's.
         let pid = d.state.surface.panels.iter().find(|p| p.tab().key == UP).map(|p| p.pid).unwrap();
         let at = d.state.surface.get(pid).unwrap().tabs.iter().position(|t| t.key == HOST).unwrap();
         let alone = d.state.surface.tear_out(pid, at, 300.0, 300.0).unwrap();
@@ -774,7 +774,7 @@ mod tests {
     }
 
     #[test]
-    fn no_page_takes_what_is_typed_in_a_projects_conversation() {
+    fn no_page_takes_what_is_typed_in_a_briefsafes_conversation() {
         // A host's agent opens a page, in a browser that is there, and in one that starts.
         let mut d = Desk::new();
         d.host();
@@ -796,7 +796,7 @@ mod tests {
         d.press(TERM);
         d.state.focus_app(wb_core::view::FIREFOX_APP);
         assert_eq!(d.keys(), HOST, "in a conversation of the host's as always");
-        // Beside the project's own page, and by whatever else would give the host's the keys.
+        // Beside the Briefsafe's own page, and by whatever else would give the host's the keys.
         d = Desk::new();
         d.host();
         d.term();
@@ -805,7 +805,7 @@ mod tests {
         d.press(TERM);
         assert!(d.shows(UP));
         d.state.focus_app(wb_core::view::FIREFOX_APP);
-        assert!(d.shows(UP) && d.keys() == TERM, "not over the project's page");
+        assert!(d.shows(UP) && d.keys() == TERM, "not over the Briefsafe's page");
         let pid = d.state.surface.panels.iter().find(|p| p.tab().key == UP).map(|p| p.pid).unwrap();
         let at = d.state.surface.get(pid).unwrap().tabs.iter().position(|t| t.key == HOST).unwrap();
         let alone = d.state.surface.tear_out(pid, at, 300.0, 300.0).unwrap();
@@ -826,22 +826,22 @@ mod tests {
     fn a_page_asked_for_from_a_panel_stays_when_its_terminal_opens() {
         let mut d = Desk::new();
         d.host();
-        d.open(None, "dev.whaybench.project");
+        d.open(None, "dev.whaybench.briefsafe");
         d.term();
         d.choose(Some("up"));
         d.up();
-        d.press_tab("dev.whaybench.project#1");
+        d.press_tab("dev.whaybench.briefsafe#1");
         d.state.focus_app(wb_core::view::FIREFOX_APP);
         assert!(d.shows(HOST) && d.keys() == HOST, "inner login's page");
         d.open(None, "dev.whaybench.map");
         assert!(d.shows(HOST), "beside its terminal");
         // The same when the host's browser starts for it.
         d = Desk::new();
-        d.open(None, "dev.whaybench.project");
+        d.open(None, "dev.whaybench.briefsafe");
         d.term();
         d.choose(Some("up"));
         d.up();
-        d.press_tab("dev.whaybench.project#1");
+        d.press_tab("dev.whaybench.briefsafe#1");
         d.host();
         assert!(d.shows(HOST) && d.keys() == HOST);
         d.open(None, "dev.whaybench.map");
@@ -868,7 +868,7 @@ mod tests {
         d.choose(Some("up"));
         d.press_tab(HOST);
         d.press(TERM);
-        assert!(d.shows(HOST), "chosen by the person beside a project's conversation");
+        assert!(d.shows(HOST), "chosen by the person beside a Briefsafe's conversation");
         d.choose(None);
         d.choose(Some("up"));
         assert!(d.shows(UP), "until another conversation is chosen");
@@ -907,7 +907,7 @@ mod tests {
         d.term();
         d.host();
         assert!(d.shows(HOST) && d.keys() == HOST, "not behind the view it stands beside");
-        // Asked for by the menu in a conversation of the host's, then a project's came to the front.
+        // Asked for by the menu in a conversation of the host's, then a Briefsafe's came to the front.
         d = Desk::new();
         d.open(None, "dev.whaybench.view");
         d.term();
@@ -945,7 +945,7 @@ mod tests {
                 let was_front = |d: &Desk, id: Option<u64>| id.is_some_and(|i| d.state.surface.holding_tab(i).is_some_and(|p| p.tab().id == i));
                 let mut program = true;
                 let modal = d.state.surface.modal().is_some();
-                let typing = d.state.typing_for_project();
+                let typing = d.state.typing_for_briefsafe();
                 let what = match pick(15) {
                     0 => { d.host(); names.push("host".into()); program = typing; "host opens".to_string() }
                     1 | 2 => { let p = ["up", "two"][pick(2)]; d.open(Some(p), "x"); names.push(p.into()); format!("{p} opens") }
@@ -956,7 +956,7 @@ mod tests {
                         d.apps.insert(i, w);
                         format!("dialog of {}", names[i])
                     }
-                    4 => { let a = ["dev.whaybench.view", "dev.whaybench.notify", "dev.whaybench.project"][pick(3)]; d.open(None, a); names.push(a.into()); program = false; format!("{a} opens") }
+                    4 => { let a = ["dev.whaybench.view", "dev.whaybench.notify", "dev.whaybench.briefsafe"][pick(3)]; d.open(None, a); names.push(a.into()); program = false; format!("{a} opens") }
                     5 => { if modal { continue; } d.open(None, "dev.whaybench.theme"); names.push("theme".into()); program = false; "settings open".into() }
                     6 | 7 => {
                         if names.len() < 2 { continue; }
@@ -971,12 +971,12 @@ mod tests {
                         let k = keys[pick(keys.len())].clone();
                         if modal { continue; }
                         d.press_tab(&k);
-                        if crate::browsers::is_browser(&k) { went = Some(wb_core::view::browser_project(&k).map(String::from)); } else { went = None; }
+                        if crate::browsers::is_browser(&k) { went = Some(wb_core::view::browser_briefsafe(&k).map(String::from)); } else { went = None; }
                         program = false;
                         format!("press {k}")
                     }
                     10 => { let c = [None, Some("up"), Some("two"), Some("plain")][pick(4)]; d.choose(c); format!("choose {c:?}") }
-                    11 => { let p = ["up", "two"][pick(2)]; d.state.front_project_browser(p); format!("{p} asks") }
+                    11 => { let p = ["up", "two"][pick(2)]; d.state.front_briefsafe_browser(p); format!("{p} asks") }
                     12 => {
                         let pids: Vec<u64> = d.state.surface.panels.iter().filter(|p| !p.transient).map(|p| p.pid).collect();
                         if pids.len() < 2 || modal { continue; }
@@ -985,7 +985,7 @@ mod tests {
                         // Held by its title bar, as a person does.
                         d.state.press_panel(a);
                         let k = d.keys();
-                        went = crate::browsers::is_browser(&k).then(|| wb_core::view::browser_project(&k).map(String::from));
+                        went = crate::browsers::is_browser(&k).then(|| wb_core::view::browser_briefsafe(&k).map(String::from));
                         d.state.surface.apply_drop(a, crate::layout::Zone { target: b, how: crate::layout::How::Tab, preview: Default::default() });
                         d.state.focus_panel(b);
                         program = false;
@@ -1012,13 +1012,13 @@ mod tests {
                 let keys = d.keys();
                 // Settings keep the keyboard.
                 if let Some(m) = d.state.surface.modal() { assert_eq!(keys, m.tab().key, "{}", at()); continue; }
-                // A project's page has it only where the person went; what was typed for a project goes to no other page.
+                // A Briefsafe's page has it only where the person went; what was typed for a Briefsafe goes to no other page.
                 if crate::browsers::is_browser(&keys) {
-                    let side = wb_core::view::browser_project(&keys).map(String::from);
+                    let side = wb_core::view::browser_briefsafe(&keys).map(String::from);
                     if side.is_some() { assert_eq!(went, Some(side.clone()), "{keys} has the keys: {}", at()); }
                     else if let Some(Some(p)) = &went { panic!("the host's page has the keys of {p}: {}", at()); }
                 }
-                // From a project's page to what a program opened since: no page has it by itself.
+                // From a Briefsafe's page to what a program opened since: no page has it by itself.
                 else if !keys.is_empty() && matches!(went, Some(Some(_))) { went = Some(Some("-".into())); }
                 // It is never in a tab that is hidden.
                 if let Some(id) = d.state.keys_tab() { assert!(was_front(&d, Some(id)), "keys in a hidden {keys}: {}", at()); }

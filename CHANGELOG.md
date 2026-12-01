@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Projects are now called Briefsafes everywhere: the panel, its messages, the agents' instructions and the documents.
+  The command `whaybench-project` is now `whaybench-briefsafe`, the data folder `projects/` is `briefsafes/` and the
+  template add-ons' `addons/project-docs/` is `addons/briefsafe-docs/`. Data from before is moved at the first start,
+  and a Briefsafe's own data when it is next logged in.
+
+### Removed
+- Projects of the older kind, without a folder of their own: sub-projects, `new --plain` and `--parent`, `move`,
+  `tree` and `convert`, and the host's projects in **Reflect in project**.
+
+### Added
+- **+ Document** in an open Briefsafe: a document from one of the templates it copied when it was made, as the
+  older kind of project had.
+
 ## [0.10.4] - 2026-11-30
 
 ### Added

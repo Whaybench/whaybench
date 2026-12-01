@@ -1,6 +1,6 @@
 # WBS
 
-<!-- guide: Work breakdown structure. Divide all the work of this project by deliverable. The AI writes it, using the decisions in the project map as material. People do not edit it; they ask. -->
+<!-- guide: Work breakdown structure. Divide all the work of this project by deliverable. The AI writes it, using the decisions in the Briefsafe map as material. People do not edit it; they ask. -->
 
 ## 1. Scope
 

@@ -9,13 +9,13 @@ use serde_json::{json, Value};
 use crate::{paths::Data, status};
 
 pub const FIREFOX_APP: &str = "org.mozilla.firefox";
-/// The app a project's own browser is known by: given by the compositor, whatever its windows call themselves.
-pub fn project_browser_app(project: &str) -> String { format!("{FIREFOX_APP}.p-{project}") }
+/// The app a Briefsafe's own browser is known by: given by the compositor, whatever its windows call themselves.
+pub fn briefsafe_browser_app(briefsafe: &str) -> String { format!("{FIREFOX_APP}.p-{briefsafe}") }
 /// The app of the browser the panel menu's line is of now, as the compositor has it.
 pub fn chosen_browser_file(d: &Data) -> PathBuf { d.cache().join("chosen-browser") }
 pub fn chosen_browser(d: &Data) -> String { std::fs::read_to_string(chosen_browser_file(d)).ok().filter(|a| !a.is_empty()).unwrap_or_else(|| FIREFOX_APP.to_string()) }
-/// The project whose browser this app or tab key is.
-pub fn browser_project(key: &str) -> Option<&str> { key.split('#').next()?.strip_prefix(FIREFOX_APP)?.strip_prefix(".p-") }
+/// The Briefsafe whose browser this app or tab key is.
+pub fn browser_briefsafe(key: &str) -> Option<&str> { key.split('#').next()?.strip_prefix(FIREFOX_APP)?.strip_prefix(".p-") }
 /// Set for a panel started out on the desktop: the size it had inside, `WxH`. It then has a bar of its own.
 pub const ENV_OUTSIDE: &str = "WHAYBENCH_OUTSIDE";
 pub const TERM_APP: &str = "dev.whaybench.view-term";
@@ -109,14 +109,14 @@ pub fn local_path(p: &str) -> PathBuf {
 }
 
 pub fn set_view(d: &Data, name: &str, link: &Link) {
-    // A view held on a project's page or conversation is not written down on the host (its path, title, session).
-    let of_project = match link {
-        Link::Target(p, _) => { let p = &local_path(p); crate::beneath::split(p).is_some() || crate::roots::project_root_of(d, p).is_some() }
-        Link::Session(s) => crate::roots::Roots::new(d.clone()).project_of(s).is_some(),
+    // A view held on a Briefsafe's page or conversation is not written down on the host (its path, title, session).
+    let of_briefsafe = match link {
+        Link::Target(p, _) => { let p = &local_path(p); crate::beneath::split(p).is_some() || crate::roots::briefsafe_root_of(d, p).is_some() }
+        Link::Session(s) => crate::roots::Roots::new(d.clone()).briefsafe_of(s).is_some(),
         Link::Follow => false,
     };
     // The view itself is still written down (its name is taken), as following the conversation in front.
-    let link = if of_project { &Link::Follow } else { link };
+    let link = if of_briefsafe { &Link::Follow } else { link };
     let mut list = views(d);
     match list.iter_mut().find(|(n, _)| n == name) { Some(e) => e.1 = link.clone(), None => list.push((name.to_string(), link.clone())) }
     write_views(d, &list);
@@ -148,7 +148,7 @@ pub fn panel_title(name: &str) -> String {
 /// The history of one view for one session. The first view keeps `s-<id>`, others their own, so two views
 /// on one session do not write the same list.
 pub fn history_dir(d: &Data, view: &str, session: Option<&str>) -> PathBuf {
-    // What a project session's views showed (paths, titles) stays in the project.
+    // What a Briefsafe session's views showed (paths, titles) stays in the Briefsafe.
     let root = session.map_or_else(|| d.clone(), |s| crate::roots::for_session(d, s)).root.join("view/history");
     match session {
         None => root,
@@ -174,11 +174,11 @@ impl History {
     pub fn current(&self) -> Option<&(String, String)> { self.items.get(self.pos) }
     fn save(&self) {
         if self.dir.as_os_str().is_empty() { return; }
-        // A host list keeps nothing of a project (a file of its folder or its data shown here while it was open).
+        // A host list keeps nothing of a Briefsafe (a file of its folder or its data shown here while it was open).
         let host = crate::beneath::split(&self.dir).is_none();
         let data = self.dir.ancestors().find(|a| a.file_name().is_some_and(|n| n == "view")).and_then(Path::parent).map(|r| Data::new(r.to_path_buf()));
-        let of_project = |p: &str| { let f = local_path(p); crate::beneath::split(&f).is_some() || data.as_ref().is_some_and(|d| crate::roots::project_root_of(d, &f).is_some()) };
-        let items: Vec<&(String, String)> = self.items.iter().filter(|(p, _)| !host || !of_project(p)).collect();
+        let of_briefsafe = |p: &str| { let f = local_path(p); crate::beneath::split(&f).is_some() || data.as_ref().is_some_and(|d| crate::roots::briefsafe_root_of(d, &f).is_some()) };
+        let items: Vec<&(String, String)> = self.items.iter().filter(|(p, _)| !host || !of_briefsafe(p)).collect();
         let _ = crate::paths::create_dir_all(&self.dir);
         let _ = crate::paths::write_atomic(&self.dir.join("index.json"), json!(items).to_string());
     }
@@ -212,7 +212,7 @@ pub fn for_session(session: &str) -> String { format!("s-{session}") }
 /// A view's own requests.
 pub fn for_view(name: &str) -> String { format!("v-{name}") }
 
-/// Present while the view shows a page no tool of the host gets (a project's, a recovery key): its picture is refused.
+/// Present while the view shows a page no tool of the host gets (a Briefsafe's, a recovery key): its picture is refused.
 pub fn protected_mark(d: &Data, name: &str) -> PathBuf { d.cache().join(format!("view-protected-{name}")) }
 
 /// Whether the panel tab of this key is a view showing such a page now (each view by its own mark).
@@ -250,7 +250,7 @@ pub fn show_and_wait(d: &Data, target: &str, wait: std::time::Duration) -> bool 
 
 /// The waiting requests, oldest first. Whoever removes a file has it, so two views never take the same one.
 pub fn take_requests(d: &Data, to: &str) -> Vec<Value> {
-    // A project session's AI leaves its requests in its project's root.
+    // A Briefsafe session's AI leaves its requests in its Briefsafe's root.
     let d = &to.strip_prefix("s-").map_or_else(|| d.clone(), |s| crate::roots::for_session(d, s));
     let mut files: Vec<PathBuf> = crate::paths::list_dir(&requests_dir(d, to)).into_iter().filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     files.sort();
@@ -264,7 +264,7 @@ pub fn take_requests(d: &Data, to: &str) -> Vec<Value> {
 /// A session goes on under a new number (/background, a restart): its views and what waits for them go with it, older
 /// entries first when it already has some.
 pub fn session_moved(d: &Data, old: &str, new: &str) {
-    // Every step through `paths`: in a project each one is beneath its root and follows no link the agents left.
+    // Every step through `paths`: in a Briefsafe each one is beneath its root and follows no link the agents left.
     use crate::paths::{create_dir_all, exists, list_dir, meta, read_kept, remove_file, rename, write_atomic};
     let d = &crate::roots::for_session(d, new);
     let root = d.root.join("view/history");
@@ -357,8 +357,8 @@ pub(crate) fn prepare_profile(d: &Data) {
     // running, but is not responding": Firefox cannot tell its owner is gone when the host's address changed since.
     if firefox_pid(d).is_none() { for f in ["lock", ".parentlock"] { let _ = std::fs::remove_file(p.join(f)); } }
     let _ = std::fs::create_dir_all(p.join("chrome"));
-    // A project's browser is met for the first time again and again: no welcome pages in front of what was asked for or comes back.
-    let own = if crate::roots::is_project_root(d) { "user_pref(\"browser.aboutwelcome.enabled\", false);\nuser_pref(\"startup.homepage_welcome_url\", \"\");\nuser_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");\nuser_pref(\"datareporting.policy.dataSubmissionEnabled\", false);\n" } else { "" };
+    // A Briefsafe's browser is met for the first time again and again: no welcome pages in front of what was asked for or comes back.
+    let own = if crate::roots::is_briefsafe_root(d) { "user_pref(\"browser.aboutwelcome.enabled\", false);\nuser_pref(\"startup.homepage_welcome_url\", \"\");\nuser_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");\nuser_pref(\"datareporting.policy.dataSubmissionEnabled\", false);\n" } else { "" };
     let _ = std::fs::write(p.join("user.js"), format!("{USER_JS}{own}"));
     let _ = std::fs::write(p.join("chrome/userChrome.css"), USER_CHROME);
 }
@@ -453,7 +453,7 @@ pub fn system_viewer(path: &Path) -> Option<Vec<String>> {
     if AS_IS.iter().any(|e| low.ends_with(e)) || !path.is_file() { return None; }
     if PACKED.iter().any(|e| low.ends_with(e)) { return Some(vec![word("env"), word("LESSOPEN=||/usr/bin/lesspipe.sh %s"), word("less"), text]); }
     if low.ends_with(".log") || text.starts_with("/var/log/") { return Some(vec![word("less"), word("+G"), text]); }
-    // The start only, without waiting on a pipe: the file can be a project's.
+    // The start only, without waiting on a pipe: the file can be a Briefsafe's.
     let head = crate::paths::read_untrusted(path, 8192).ok()?;
     let head = &head[..];
     let binary = match std::str::from_utf8(head) {
@@ -475,8 +475,8 @@ pub fn open_in_view(d: &Data, name: &str, target: &str, page: Option<u32>) -> st
 fn open_to(d: &Data, to: &str, target: &str, page: Option<u32>) -> std::io::Result<()> {
     if !is_web(target)
         && let Some(argv) = system_viewer(Path::new(target)) {
-            // A project's programs open no window: the view opens the terminal and runs this where they run.
-            if crate::roots::is_project_root(d) { return ask(d, to, &json!({"do": "terminal", "argv": argv})); }
+            // A Briefsafe's programs open no window: the view opens the terminal and runs this where they run.
+            if crate::roots::is_briefsafe_root(d) { return ask(d, to, &json!({"do": "terminal", "argv": argv})); }
             return terminal(d, &argv);
         }
     ask(d, to, &json!({"do": "show", "path": target, "page": page}))
@@ -495,9 +495,9 @@ mod tests {
     }
     use super::*;
     #[test]
-    fn a_projects_browser_is_told_from_the_hosts() {
-        assert_eq!(browser_project(&format!("{}#1", project_browser_app("up"))), Some("up"));
-        for host in [FIREFOX_APP, "org.mozilla.firefox#1", "dev.whaybench.view.p-up#1"] { assert_eq!(browser_project(host), None); }
+    fn a_briefsafes_browser_is_told_from_the_hosts() {
+        assert_eq!(browser_briefsafe(&format!("{}#1", briefsafe_browser_app("up"))), Some("up"));
+        for host in [FIREFOX_APP, "org.mozilla.firefox#1", "dev.whaybench.view.p-up#1"] { assert_eq!(browser_briefsafe(host), None); }
     }
 
     #[test]
@@ -631,7 +631,7 @@ mod tests {
     }
 
     #[test]
-    fn a_projects_log_is_asked_of_the_view_not_of_a_window_nobody_opens() {
+    fn a_briefsafes_log_is_asked_of_the_view_not_of_a_window_nobody_opens() {
         let host = scratch("req-term");
         let d = Data::new(host.root.join("cache/open/up"));
         let log = host.root.join("build.log");

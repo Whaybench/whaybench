@@ -70,12 +70,12 @@ fn resolve_target(target: &str) -> Result<String, String> {
     if Path::new(&a).exists() { Ok(a) } else { Err(wb_core::i18n::f("file-not-found", &[("a", (a).to_string())])) }
 }
 
-/// A project's temporary files are its container's own: the view, outside it, is shown a copy in the project's data.
+/// A Briefsafe's temporary files are its container's own: the view, outside it, is shown a copy in the Briefsafe's data.
 /// What a terminal shows is read where it is.
 fn in_reach(d: &Data, who: Option<&str>, target: String) -> Result<String, String> {
     let p = &view::local_path(&target);
     let temporary = p.starts_with("/tmp") || p.starts_with(std::env::temp_dir());
-    if !wb_core::roots::is_project_root(d) || !p.is_file() { return Ok(target); }
+    if !wb_core::roots::is_briefsafe_root(d) || !p.is_file() { return Ok(target); }
     // By its path: a file address is a page's.
     if view::system_viewer(p).is_some() { return Ok(p.to_string_lossy().to_string()); }
     if !temporary || p.starts_with(&d.root) { return Ok(target); }
@@ -109,11 +109,11 @@ fn print_read(v: &Value) {
 }
 
 fn run(args: Vec<String>, d: &Data) -> Result<(), String> {
-    // In a Briefsafe project's conversation: showing a page or file in the project's view (its requests reach the view
-    // through the project's own folder), and the project's own browser, which runs beside the agents. The rest is the
+    // In a Briefsafe's conversation: showing a page or file in the Briefsafe's view (its requests reach the view
+    // through the Briefsafe's own folder), and the Briefsafe's own browser, which runs beside the agents. The rest is the
     // host's, and is said so, not left to time out.
-    let project = wb_core::roots::is_project_root(d);
-    if project {
+    let briefsafe = wb_core::roots::is_briefsafe_root(d);
+    if briefsafe {
         let here = match args.first().map(String::as_str) {
             Some("open" | "--help" | "-h" | "where" | "browser") | None => true,
             Some("read" | "shot") => flag(&args, "--firefox"),
@@ -139,12 +139,12 @@ fn run(args: Vec<String>, d: &Data) -> Result<(), String> {
                 f.to_string_lossy().to_string()
             } else {
                 let at = resolve_target(target)?;
-                // A project's own browser sees the files where its agents see them: no copy for it.
-                if project && firefox { at } else { in_reach(d, who.as_deref(), at)? }
+                // A Briefsafe's own browser sees the files where its agents see them: no copy for it.
+                if briefsafe && firefox { at } else { in_reach(d, who.as_deref(), at)? }
             };
             // A web address opens in the browser tab, where the person's sign-ins are; the view keeps pages and files.
             if firefox || what.starts_with("http://") || what.starts_with("https://") {
-                if project {
+                if briefsafe {
                     own_browser::open(d, Some(&view::address(&what, page)))?;
                     wb_core::status::front_app(d, view::FIREFOX_APP);
                 } else { view::open_in_firefox(d, &what, page).map_err(|e| e.to_string())?; }
@@ -198,7 +198,7 @@ fn run(args: Vec<String>, d: &Data) -> Result<(), String> {
             let all = flag(&args, "--all");
             let read = if flag(&args, "--firefox") {
                 let mut v = a11y::read_text(d, all)?;
-                v["link"] = serde_json::json!(wb_core::i18n::ai(if project { "view-link-firefox-project" } else { "view-link-firefox" }));
+                v["link"] = serde_json::json!(wb_core::i18n::ai(if briefsafe { "view-link-firefox-briefsafe" } else { "view-link-firefox" }));
                 v
             } else { view::read_panel(d, view::FIRST_VIEW, all)? };
             print_read(&read);
@@ -219,12 +219,12 @@ fn run(args: Vec<String>, d: &Data) -> Result<(), String> {
             }
             Ok(())
         }
-        // Whaybench's own (the panel menu, a project's log out): the project's browser shown, or asked to end.
-        Some("browser") if project => {
+        // Whaybench's own (the panel menu, a Briefsafe's log out): the Briefsafe's browser shown, or asked to end.
+        Some("browser") if briefsafe => {
             if args.get(1).is_some_and(|a| a == "end") { own_browser::end(d); return Ok(()); }
             own_browser::open(d, None)
         }
-        Some("shot") if project => {
+        Some("shot") if briefsafe => {
             let file = own_browser::shot(d)?;
             let out = shot_out(&args, d);
             std::fs::copy(&file, &out).map_err(|e| format!("{out}: {e}"))?;
@@ -248,7 +248,7 @@ fn run(args: Vec<String>, d: &Data) -> Result<(), String> {
 }
 
 fn main() {
-    // Asked for: the usage on standard output and a success, as whaybench-project gives it.
+    // Asked for: the usage on standard output and a success, as whaybench-briefsafe gives it.
     if matches!(std::env::args().nth(1).as_deref(), Some("-h" | "--help")) { println!("{HELP}"); return; }
     paths::private_files();
     let Some(root) = paths::resolve(None, |k| std::env::var(k).ok()) else { eprintln!("error: no data directory"); std::process::exit(1) };
@@ -259,23 +259,23 @@ fn main() {
 mod tests {
     use super::*;
     #[test]
-    fn a_projects_temporary_file_is_shown_from_a_copy_in_its_data_and_a_hosts_where_it_is() {
+    fn a_briefsafes_temporary_file_is_shown_from_a_copy_in_its_data_and_a_hosts_where_it_is() {
         let dir = std::env::temp_dir().join(format!("wb-reach-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (page, log) = (dir.join("a b.html"), dir.join("build.log"));
         std::fs::write(&page, "<p>x").unwrap();
         std::fs::write(&log, "line").unwrap();
-        let (project, host) = (Data::new(dir.join("data/cache/open/up")), Data::new(dir.join("data")));
+        let (briefsafe, host) = (Data::new(dir.join("data/cache/open/up")), Data::new(dir.join("data")));
         let of = |d: &Data, t: &str| in_reach(d, Some("s1"), t.to_string()).unwrap();
         let at = page.to_string_lossy().to_string();
         for target in [at.clone(), format!("file://{}", at.replace(' ', "%20"))] {
-            let copy = of(&project, &target);
-            assert!(copy.starts_with(&*project.root.to_string_lossy()) && copy.ends_with("/a b.html"), "{copy}");
+            let copy = of(&briefsafe, &target);
+            assert!(copy.starts_with(&*briefsafe.root.to_string_lossy()) && copy.ends_with("/a b.html"), "{copy}");
             assert_eq!(std::fs::read_to_string(&copy).unwrap(), "<p>x");
-            assert_eq!(of(&project, &copy), copy, "its own data: where it is");
+            assert_eq!(of(&briefsafe, &copy), copy, "its own data: where it is");
         }
-        for same in [log.to_string_lossy().to_string(), "https://a.example/x.html".into(), "/usr/bin".into()] { assert_eq!(of(&project, &same), same); }
-        assert_eq!(of(&project, &format!("file://{}", log.display())), log.to_string_lossy());
+        for same in [log.to_string_lossy().to_string(), "https://a.example/x.html".into(), "/usr/bin".into()] { assert_eq!(of(&briefsafe, &same), same); }
+        assert_eq!(of(&briefsafe, &format!("file://{}", log.display())), log.to_string_lossy());
         assert_eq!(of(&host, &at), at);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -14,8 +14,8 @@ pub fn request_kind(text: &str) -> String {
 /// stopped one would run hours later, after the work was done elsewhere. True when queued.
 pub fn queue_prompt(d: &Data, id: &str, text: &str) -> bool {
     let now = current_id(d, id);
-    // A project's request is its text: the host's log names only that it was one.
-    let kind = if crate::roots::Roots::new(d.clone()).project_of(&now).is_some() { "project".to_string() } else { request_kind(text) };
+    // A Briefsafe's request is its text: the host's log names only that it was one.
+    let kind = if crate::roots::Roots::new(d.clone()).briefsafe_of(&now).is_some() { "briefsafe".to_string() } else { request_kind(text) };
     if !alive(d, &now) {
         record::decide("request", "request not sent", "the session is not running (no heartbeat)", &[("session", id.to_string()), ("kind", kind)]);
         return false;
@@ -32,7 +32,7 @@ pub fn queue_prompt(d: &Data, id: &str, text: &str) -> bool {
 
 /// Queues an agent's first prompt for a tab that has no session yet and waits for one (`OpenTab::ready`). True when queued.
 pub fn queue_first(d: &Data, tab: &str, text: &str) -> bool {
-    let kind = if tab_project(d, tab).is_some() { "project".to_string() } else { request_kind(text) };
+    let kind = if tab_briefsafe(d, tab).is_some() { "briefsafe".to_string() } else { request_kind(text) };
     if !open_tabs(d).iter().any(|t| t.tab == tab && t.session.is_none() && t.ready) {
         record::decide("request", "request not sent", "the tab does not wait for a first prompt", &[("tab", tab.to_string()), ("kind", kind)]);
         return false;
@@ -50,12 +50,12 @@ fn put(d: &Data, tab: &str, session: &str, kind: String, text: &str, why: &str) 
 /// A tab's own record of what it shows, for the program and the other tabs.
 pub fn tab_file(d: &Data, tab: &str) -> PathBuf { tabs_dir(d).join(format!("{tab}.json")) }
 
-/// Where the requests to a tab wait. A project's are its content: in memory, not in the host's data folder (spec 3.22).
+/// Where the requests to a tab wait. A Briefsafe's are its content: in memory, not in the host's data folder (spec 3.22).
 /// Without a runtime folder (no vault opens there either) they wait where the host's do.
 pub fn tab_inbox(d: &Data, tab: &str) -> PathBuf {
     let runtime = crate::vault::runtime_dir();
-    let of_project = tab_project(d, tab).is_some() && runtime.parent().is_some_and(Path::is_dir);
-    if of_project { runtime.join("tabs") } else { tabs_dir(d) }.join(format!("{tab}.in"))
+    let of_briefsafe = tab_briefsafe(d, tab).is_some() && runtime.parent().is_some_and(Path::is_dir);
+    if of_briefsafe { runtime.join("tabs") } else { tabs_dir(d) }.join(format!("{tab}.in"))
 }
 
 /// At start: what still waits for a tab that ended without its own clean-up is not for anyone.
@@ -63,11 +63,11 @@ pub fn drop_dead_inboxes(d: &Data) {
     let open: Vec<String> = open_tabs(d).into_iter().map(|t| t.tab).collect();
     for f in crate::paths::list_dir(&tabs_dir(d)) {
         let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let Some(tab) = name.strip_suffix(".in").or_else(|| name.strip_suffix(".project")) else { continue };
+        let Some(tab) = name.strip_suffix(".in").or_else(|| name.strip_suffix(".briefsafe")) else { continue };
         if open.iter().any(|o| o == tab) { continue; }
-        // Both places: a project's waited in the host's data folder before.
+        // Both places: a Briefsafe's waited in the host's data folder before.
         for inbox in [tab_inbox(d, tab), tabs_dir(d).join(format!("{tab}.in"))] { let _ = fs::remove_dir_all(inbox); }
-        set_tab_project(d, tab, None);
+        set_tab_briefsafe(d, tab, None);
     }
 }
 
@@ -84,20 +84,20 @@ pub fn mark_ready(d: &Data, tab: &str, ready: bool) {
     let _ = write_atomic(&tab_file(d, tab), v.to_string());
 }
 
-/// The project a tab runs its agent for (its container's), noted by the host's terminal. A tab without one is the
-/// host's. What a project's records say about tabs counts only for that project's own tabs.
-fn tab_project_file(d: &Data, tab: &str) -> PathBuf { tabs_dir(d).join(format!("{tab}.project")) }
+/// The Briefsafe a tab runs its agent for (its container's), noted by the host's terminal. A tab without one is the
+/// host's. What a Briefsafe's records say about tabs counts only for that Briefsafe's own tabs.
+fn tab_briefsafe_file(d: &Data, tab: &str) -> PathBuf { tabs_dir(d).join(format!("{tab}.briefsafe")) }
 
-/// Notes (or forgets) the project a tab is of. Whether the note is there now: a tab that cannot note its project does
+/// Notes (or forgets) the Briefsafe a tab is of. Whether the note is there now: a tab that cannot note its Briefsafe does
 /// not start (it would be taken for a host tab later).
-pub fn set_tab_project(d: &Data, tab: &str, project: Option<&str>) -> bool {
-    match project {
-        Some(p) => write_atomic(&tab_project_file(d, tab), p).is_ok() && tab_project(d, tab).as_deref() == Some(p),
-        None => { let _ = fs::remove_file(tab_project_file(d, tab)); true }
+pub fn set_tab_briefsafe(d: &Data, tab: &str, briefsafe: Option<&str>) -> bool {
+    match briefsafe {
+        Some(p) => write_atomic(&tab_briefsafe_file(d, tab), p).is_ok() && tab_briefsafe(d, tab).as_deref() == Some(p),
+        None => { let _ = fs::remove_file(tab_briefsafe_file(d, tab)); true }
     }
 }
 
-pub fn tab_project(d: &Data, tab: &str) -> Option<String> { fs::read_to_string(tab_project_file(d, tab)).ok().filter(|p| !p.is_empty()) }
+pub fn tab_briefsafe(d: &Data, tab: &str) -> Option<String> { fs::read_to_string(tab_briefsafe_file(d, tab)).ok().filter(|p| !p.is_empty()) }
 
 pub struct OpenTab { pub tab: String, pub session: Option<String>, pub attached: bool,
     /// Its add-on agent; none is Claude Code.
@@ -181,16 +181,16 @@ mod tests {
         assert!(!d.cache().join("inbox/codex1.json").exists());
     }
     #[test]
-    fn a_projects_requests_wait_outside_the_hosts_data_and_go_with_a_dead_tab() {
-        let d = data("project-inbox");
+    fn a_briefsafes_requests_wait_outside_the_hosts_data_and_go_with_a_dead_tab() {
+        let d = data("briefsafe-inbox");
         // Its own name: the runtime folder is the same for every data folder.
         let tab = format!("test{}", std::process::id());
         rec(&d, "p1", serde_json::json!({"id":"p1"}));
         fs::create_dir_all(alive_dir(&d)).unwrap();
         fs::write(alive_dir(&d).join("p1"), "1").unwrap();
-        set_tab_project(&d, &tab, Some("up"));
+        set_tab_briefsafe(&d, &tab, Some("up"));
         write_tab(&d, &tab, Some("p1"), false);
-        assert!(queue_prompt(&d, "p1", "the project's words"));
+        assert!(queue_prompt(&d, "p1", "the Briefsafe's words"));
         let inbox = tab_inbox(&d, &tab);
         assert_eq!(fs::read_dir(&inbox).unwrap().count(), 1);
         if crate::vault::runtime_dir().parent().unwrap().is_dir() {
@@ -204,7 +204,7 @@ mod tests {
         fs::create_dir_all(&old).unwrap();
         fs::write(tab_file(&d, &tab), format!(r#"{{"tab":"{tab}","pid":999999999,"session":"p1"}}"#)).unwrap();
         drop_dead_inboxes(&d);
-        assert!(!inbox.exists() && !old.exists() && tab_project(&d, &tab).is_none());
+        assert!(!inbox.exists() && !old.exists() && tab_briefsafe(&d, &tab).is_none());
     }
     #[test]
     fn request_kinds() {

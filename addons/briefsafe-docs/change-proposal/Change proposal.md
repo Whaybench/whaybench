@@ -1,6 +1,6 @@
 # Change proposal
 
-<!-- guide: One change to the project, agreed before any code is written (after OpenSpec's change folder). The AI writes it from the conversation and the decisions in the project map; people review it and ask for changes. Keep it short: a change that needs more than a page is two changes. -->
+<!-- guide: One change to the project, agreed before any code is written (after OpenSpec's change folder). The AI writes it from the conversation and the decisions in the Briefsafe map; people review it and ask for changes. Keep it short: a change that needs more than a page is two changes. -->
 
 ## 1. Status
 
@@ -64,4 +64,4 @@
 
 ## 7. After it is done
 
-<!-- guide: When the status becomes Done, merge section 3 into the project's specification document (add, replace or remove those requirements there), write here which document and sections changed, then archive this document (`whaybench-project archive <project> <document>`): it leaves the tabs and stays readable from the + menu. A Dropped proposal is archived too. -->
+<!-- guide: When the status becomes Done, merge section 3 into the project's specification document (add, replace or remove those requirements there), write here which document and sections changed, then archive this document (`whaybench-briefsafe archive <briefsafe> <document>`): it leaves the tabs and stays readable from the + menu. A Dropped proposal is archived too. -->

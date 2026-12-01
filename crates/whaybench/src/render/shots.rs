@@ -14,20 +14,20 @@ fn save<E: smithay::backend::renderer::element::RenderElement<GlesRenderer>>(ren
     put(shot, &shot.out, &png(w as u32, h as u32, rgba)?).map_err(|x| x.to_string())
 }
 
-/// Where the picture (or why there is none) goes: a project's beneath its own data.
+/// Where the picture (or why there is none) goes: a Briefsafe's beneath its own data.
 fn put(shot: &ctl::Shot, at: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     match &shot.root { Some(r) => wb_core::beneath::write(r, at, bytes), None => ctl::write_atomic(at, bytes) }
 }
 
-/// How long a picture taken while a Briefsafe project is open lives: it is a screen test's, then it goes (spec 3.22:
-/// the screen is the person's and must stay testable, so pictures are not refused; nothing of a project stays).
-pub const PROJECT_SHOT_KEEP: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// How long a picture taken while a Briefsafe is open lives: it is a screen test's, then it goes (spec 3.22:
+/// the screen is the person's and must stay testable, so pictures are not refused; nothing of a Briefsafe stays).
+pub const BRIEFSAFE_SHOT_KEEP: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 fn expiring_file(d: &wb_core::paths::Data) -> std::path::PathBuf { d.cache().join("shots-expiring.json") }
 
-/// Whether a picture taken now may hold a project's content: a project is open, or a view shows a protected page.
-fn may_hold_project(d: &wb_core::paths::Data) -> bool {
-    !wb_core::roots::Roots::new(d.clone()).projects().is_empty()
+/// Whether a picture taken now may hold a Briefsafe's content: a Briefsafe is open, or a view shows a protected page.
+fn may_hold_briefsafe(d: &wb_core::paths::Data) -> bool {
+    !wb_core::roots::Roots::new(d.clone()).briefsafes().is_empty()
         || wb_core::paths::list_dir(&d.cache()).iter().any(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("view-protected-")))
 }
 
@@ -37,7 +37,7 @@ fn stamp(path: &std::path::Path) -> Option<(u64, i64)> {
     std::fs::symlink_metadata(path).ok().filter(|m| m.is_file()).map(|m| (m.len(), m.mtime_nsec() + m.mtime() * 1_000_000_000))
 }
 
-/// Notes a picture to be removed after PROJECT_SHOT_KEEP. One that cannot be noted would stay for good: it goes at once.
+/// Notes a picture to be removed after BRIEFSAFE_SHOT_KEEP. One that cannot be noted would stay for good: it goes at once.
 fn note_expiring(d: &wb_core::paths::Data, out: &std::path::Path) -> Result<(), String> {
     let noted = try_note(d, out);
     if noted.is_err() { let _ = std::fs::remove_file(out); }
@@ -47,9 +47,9 @@ fn note_expiring(d: &wb_core::paths::Data, out: &std::path::Path) -> Result<(), 
 fn try_note(d: &wb_core::paths::Data, out: &std::path::Path) -> Result<(), String> {
     let (len, mtime) = stamp(out).ok_or("the picture cannot be noted for its removal")?;
     let mut list: Vec<serde_json::Value> = wb_core::paths::read_kept(&expiring_file(d));
-    list.push(serde_json::json!({"path": out, "until": wb_core::clock::now_ms() + PROJECT_SHOT_KEEP.as_millis() as i64, "len": len, "mtime": mtime}));
+    list.push(serde_json::json!({"path": out, "until": wb_core::clock::now_ms() + BRIEFSAFE_SHOT_KEEP.as_millis() as i64, "len": len, "mtime": mtime}));
     wb_core::paths::write_atomic(&expiring_file(d), serde_json::Value::Array(list).to_string()).map_err(|e| format!("the picture cannot be noted for its removal: {e}"))?;
-    record::decide("screen", "picture to be removed", "taken while a Briefsafe project was open", &[("in", format!("{}s", PROJECT_SHOT_KEEP.as_secs()))]);
+    record::decide("screen", "picture to be removed", "taken while a Briefsafe was open", &[("in", format!("{}s", BRIEFSAFE_SHOT_KEEP.as_secs()))]);
     Ok(())
 }
 
@@ -66,7 +66,7 @@ pub fn sweep_expiring(d: &wb_core::paths::Data) {
         let path = std::path::PathBuf::from(e["path"].as_str().unwrap_or(""));
         let removed = match std::fs::symlink_metadata(&path) {
             Ok(_) if stamp(&path) != Some((e["len"].as_u64().unwrap_or(u64::MAX), e["mtime"].as_i64().unwrap_or(-1))) => Ok(()),
-            Ok(_) => std::fs::remove_file(&path).map(|_| record::detail("screen", "picture removed", &[("after", format!("{}s", PROJECT_SHOT_KEEP.as_secs()))])),
+            Ok(_) => std::fs::remove_file(&path).map(|_| record::detail("screen", "picture removed", &[("after", format!("{}s", BRIEFSAFE_SHOT_KEEP.as_secs()))])),
             Err(err) => Err(err),
         };
         match removed {
@@ -124,10 +124,10 @@ pub(super) fn take_shots(state: &mut App, renderer: &mut GlesRenderer, surface: 
                 save(renderer, &e, w, h, panel, &shot)
             }
         };
-        // Taken while a project is open: removed after a while, whatever it shows.
+        // Taken while a Briefsafe is open: removed after a while, whatever it shows.
         if done.is_ok() && shot.root.is_none() && let Some(r) = std::env::var_os(wb_core::paths::ENV_DATA_DIR) {
             let d = wb_core::paths::Data::new(std::path::PathBuf::from(r));
-            if may_hold_project(&d) { done = note_expiring(&d, &shot.out); }
+            if may_hold_briefsafe(&d) { done = note_expiring(&d, &shot.out); }
         }
         match done {
             Ok(()) => record::detail("screen", "panel shot", &[("panel", format!("{:?}", shot.panel)), ("took", format!("{}ms", began.elapsed().as_millis()))]),
@@ -143,7 +143,7 @@ pub(super) fn take_shots(state: &mut App, renderer: &mut GlesRenderer, surface: 
 mod tests {
     use super::*;
     #[test]
-    fn a_projects_picture_follows_no_link_its_agents_left() {
+    fn a_briefsafes_picture_follows_no_link_its_agents_left() {
         let dir = tempfile::tempdir().unwrap();
         let (root, other) = (dir.path().join("cache/open/up"), dir.path().join("elsewhere"));
         for d in [&root, &other] { std::fs::create_dir_all(d).unwrap(); }

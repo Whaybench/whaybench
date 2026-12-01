@@ -31,15 +31,15 @@ fn logged_after(d: &Data, since: i64, scanned: i64) -> Vec<(String, Value)> {
     let mut out = Vec::new();
     for (r, f) in wb_core::roots::all_of(d).into_iter().flat_map(|r| wb_core::paths::list_dir(&r.root.join("answer-log")).into_iter().map(move |f| (r.clone(), f))) {
         let Some(sid) = f.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".jsonl")).map(String::from) else { continue };
-        // A log counts only in the root its session is of: a project cannot log under a host conversation's number,
-        // and what came from a project is marked the project's by where it was read.
-        let project = wb_core::roots::is_project_root(&r);
-        if wb_core::roots::known_session(d, &sid).is_some_and(|k| k.root != r.root) || (project && wb_core::roots::known_session(&r, &sid).is_none()) { continue; }
+        // A log counts only in the root its session is of: a Briefsafe cannot log under a host conversation's number,
+        // and what came from a Briefsafe is marked the Briefsafe's by where it was read.
+        let briefsafe = wb_core::roots::is_briefsafe_root(&r);
+        if wb_core::roots::known_session(d, &sid).is_some_and(|k| k.root != r.root) || (briefsafe && wb_core::roots::known_session(&r, &sid).is_none()) { continue; }
         let modified = std::fs::symlink_metadata(&f).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(i64::MAX, |t| t.as_millis() as i64);
         // A second of slack: the file's time and the clock read at the last look can differ a little.
         if modified < scanned - 1000 { continue; }
         let Ok(text) = wb_core::paths::read_text(&f) else { continue };
-        out.extend(text.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).take_while(|r| r["at"].as_i64().unwrap_or(0) > since).map(|mut r| { r["fromProject"] = project.into(); (sid.clone(), r) }));
+        out.extend(text.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).take_while(|r| r["at"].as_i64().unwrap_or(0) > since).map(|mut r| { r["fromBriefsafe"] = briefsafe.into(); (sid.clone(), r) }));
     }
     out.sort_by_key(|(_, r)| r["at"].as_i64().unwrap_or(0));
     out
@@ -58,12 +58,12 @@ fn time_of(ms: i64, format: &str) -> String {
 
 fn history_file(d: &Data) -> std::path::PathBuf { d.root.join("answer-history.json") }
 
-/// Whether an answer is a project's: marked when it comes in, while the project is open.
-fn of_project(d: &Data, sid: &str) -> bool { wb_core::roots::Roots::new(d.clone()).project_of(sid).is_some() }
+/// Whether an answer is a Briefsafe's: marked when it comes in, while the Briefsafe is open.
+fn of_briefsafe(d: &Data, sid: &str) -> bool { wb_core::roots::Roots::new(d.clone()).briefsafe_of(sid).is_some() }
 
 fn save(d: &Data, h: &[Value]) {
-    // A project's answers are not written to the host's root (spec 3.22): they stay in this panel while it runs.
-    let kept: Vec<Value> = h.iter().filter(|e| e["project"] != true).cloned().collect();
+    // A Briefsafe's answers are not written to the host's root (spec 3.22): they stay in this panel while it runs.
+    let kept: Vec<Value> = h.iter().filter(|e| e["briefsafe"] != true).cloned().collect();
     let _ = wb_core::paths::write_atomic(&history_file(d), Value::Array(kept).to_string());
 }
 
@@ -247,11 +247,11 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
 fn newest_answer(d: &Data, session: &str) -> Option<Value> {
     let root = wb_core::roots::for_session(d, session);
     // Whose it is comes from where it was read and the file's name, never from what the file says.
-    let project = wb_core::roots::is_project_root(&root);
+    let briefsafe = wb_core::roots::is_briefsafe_root(&root);
     records::lineage(d, session).into_iter().find_map(|id| {
         let mut a: Value = serde_json::from_str(&wb_core::paths::read_text(&root.root.join("answers").join(format!("{id}.json"))).ok()?).ok()?;
         a["sessionId"] = id.into();
-        a["fromProject"] = project.into();
+        a["fromBriefsafe"] = briefsafe.into();
         Some(a)
     })
 }
@@ -453,7 +453,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                         let tidied = rows[i]["prompt"].as_str().is_some_and(|t| t.starts_with(wb_core::i18n::ai("map-update")));
                         status::say(&d, &if tidied { wb_core::i18n::f("related-answers-node-created-at-map", &[("a1", (i + 1).to_string()), ("a2", (rows.len()).to_string())]) } else { wb_core::i18n::f("related-answers-2", &[("a1", (i + 1).to_string()), ("a2", (rows.len()).to_string())]) }, 8);
                         let mut rows = rows;
-                        if of_project(&d, &session) { for r in &mut rows { r["ofProject"] = session.clone().into(); } }
+                        if of_briefsafe(&d, &session) { for r in &mut rows { r["ofBriefsafe"] = session.clone().into(); } }
                         p.related = Some((rows, i));
                         status::focus_app(&d, "dev.whaybench.answer");
                     }
@@ -474,20 +474,20 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
             let moved = matches!((&p.followed, &session), (Some(f), Some(s)) if sessions::current_id(&d, f) == *s);
             let switched = session != p.followed && !moved;
             let on_newest = switched || (p.related.is_none() && shows_newest(&p.history, p.pos, &mine));
-            // A project that closed takes its answers off the panel too: nothing of it stays on screen.
+            // A Briefsafe that closed takes its answers off the panel too: nothing of it stays on screen.
             let before = p.history.len();
-            p.history.retain(|e| e["project"] != true || e["session"].as_str().is_some_and(|s| of_project(&d, s)));
-            // Related answers opened from a project's node go with it too.
-            let related_closed = p.related.as_ref().is_some_and(|(rows, _)| rows.first().and_then(|r| r["ofProject"].as_str()).is_some_and(|s| !of_project(&d, s)));
+            p.history.retain(|e| e["briefsafe"] != true || e["session"].as_str().is_some_and(|s| of_briefsafe(&d, s)));
+            // Related answers opened from a Briefsafe's node go with it too.
+            let related_closed = p.related.as_ref().is_some_and(|(rows, _)| rows.first().and_then(|r| r["ofBriefsafe"].as_str()).is_some_and(|s| !of_briefsafe(&d, s)));
             if p.history.len() != before || related_closed { p.pos = p.pos.min(p.history.len().saturating_sub(1)); p.related = None; p.before = None; w.shown.borrow_mut().clear(); }
             if !fresh.is_empty() {
                 let first = p.history.is_empty();
                 for (sid, a) in fresh.iter().rev().take(KEEP).rev() {
                     let at = a["at"].as_i64().unwrap_or(0);
-                    // Never past now: a log row from the future (a project's is its agents' to write) must not hide later answers.
+                    // Never past now: a log row from the future (a Briefsafe's is its agents' to write) must not hide later answers.
                     p.seen = p.seen.max(at.min(wb_core::clock::now_ms()));
                     if p.history.iter().any(|r| same(r, at, sid)) { continue; }
-                    p.history.push(json!({"at": at, "session": sid, "prompt": a["prompt"], "text": a["text"], "title": cut(&sessions::session_name(&d, sid), 24), "project": a["fromProject"] == true}));
+                    p.history.push(json!({"at": at, "session": sid, "prompt": a["prompt"], "text": a["text"], "title": cut(&sessions::session_name(&d, sid), 24), "briefsafe": a["fromBriefsafe"] == true}));
                     // Another session's answer waits in the list.
                     if on_newest && mine.contains(sid) { p.pos = p.history.len() - 1; p.last_at = at; }
                 }
@@ -512,7 +512,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                     let known = p.history.iter().any(|r| same(r, at, sid));
                     if !known {
                         let name = session.as_deref().map(|s| sessions::session_name(&d, s)).unwrap_or_default();
-                        p.history.push(json!({"at": at, "session": a["sessionId"], "prompt": a["prompt"], "text": a["text"], "title": cut(&name, 24), "project": a["fromProject"] == true}));
+                        p.history.push(json!({"at": at, "session": a["sessionId"], "prompt": a["prompt"], "text": a["text"], "title": cut(&name, 24), "briefsafe": a["fromBriefsafe"] == true}));
                         let skip = p.history.len().saturating_sub(KEEP);
                         p.history.drain(..skip);
                         p.pos = p.pos.saturating_sub(skip);

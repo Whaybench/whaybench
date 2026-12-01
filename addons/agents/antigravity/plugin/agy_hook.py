@@ -178,13 +178,13 @@ def tell_state(agent_state):
 
 
 def in_container():
-    # A Briefsafe project's container: podman's mark and the variable only that container is given (container.rs), not a
+    # A Briefsafe's container: podman's mark and the variable only that container is given (container.rs), not a
     # toolbox or distrobox, which have the mark too and the person's own agy settings.
     return os.path.exists("/run/.containerenv") and bool(os.environ.get("WHAYBENCH_AGENT_ADDONS"))
 
 
 def setup(plugin, settings):
-    """Before each tab: this plugin into the agy the tab starts. In a Briefsafe project's container agy's own sandbox
+    """Before each tab: this plugin into the agy the tab starts. In a Briefsafe's container agy's own sandbox
     cannot start (its auto mode turns it on), so agy runs there without it: the container is the sandbox. One at a time:
     tabs that start together (restored after a restart) would install over each other and read a half-written file."""
     os.makedirs(os.path.dirname(settings), exist_ok=True)

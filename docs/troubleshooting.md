@@ -128,7 +128,7 @@ If the browser still fails to open on Ubuntu and you have Snap Firefox, follow t
 [Install](install.md). Then open the browser and try the same address.
 
 If `whaybench-view` refuses a web address from a Briefsafe conversation, open the address yourself in **Browser**.
-The project's `whaybench-view open` command can show local pages or files from that project.
+The Briefsafe's `whaybench-view open` command can show local pages or files from that Briefsafe.
 
 ## Retry or roll back an update
 
@@ -160,9 +160,9 @@ Rollback goes back only to a version whose programs are all there and run; newer
 unchanged. Start Whaybench and check the version, the panels and a conversation tab. If the older version refuses to
 read data written by a newer one, update again.
 
-## Open a Briefsafe project that stays locked
+## Open a Briefsafe that stays locked
 
-Open **Panels → Project**, select the project, and choose **Log in**. Read the reason if it stays locked.
+Open **Panels → Briefsafe**, select the Briefsafe, and choose **Log in**. Read the reason if it stays locked.
 If you see **Made by a newer Whaybench: update, then log in**, update Whaybench and try again.
 
 If you see **Needs its container: check podman and the image**, check Podman from your normal Linux account.
@@ -173,27 +173,27 @@ podman --version
 
 Install Podman if the command fails. Isolation also needs an image Whaybench knows for your Linux distribution: Fedora,
 Ubuntu, Debian and some derivatives of Ubuntu. If the image download fails, check your connection and try **Log in**
-again. Vaults also need `gocryptfs`, `fusermount3`, and a keyring. A project that opens without a container says so in
-the project panel. Its agents run as you, outside isolation.
+again. Vaults also need `gocryptfs`, `fusermount3`, and a keyring. A Briefsafe that opens without a container says so in
+the Briefsafe panel. Its agents run as you, outside isolation.
 
-Check that the project opens and shows **Log out**. If you need isolation, also check that the warning about opening
+Check that the Briefsafe opens and shows **Log out**. If you need isolation, also check that the warning about opening
 without a container is gone before starting an agent.
 
 ## Unlock the Briefsafe keyring
 
 If Whaybench is waiting for the keyring, enter its password in the desktop prompt. On Windows, Whaybench asks for the
-**Project access password** itself, or has you set one. For a password you have lost, see [Recover access to a
-vault](guide/briefsafe.md#recover-access-to-a-vault). Complete the prompt, then check that the project opens.
+**Briefsafe access password** itself, or has you set one. For a password you have lost, see [Recover access to a
+vault](guide/briefsafe.md#recover-access-to-a-vault). Complete the prompt, then check that the Briefsafe opens.
 
-If the project's key is missing, choose **Log in**, then **Enter recovery key**. Enter the key you saved when you
-made the project. If the key does not fit, check that it belongs to this project and try again.
+If the Briefsafe's key is missing, choose **Log in**, then **Enter recovery key**. Enter the key you saved when you
+made the Briefsafe. If the key does not fit, check that it belongs to this Briefsafe and try again.
 
 > [!WARNING]
-> **Reset the password** sets a new project access password. You need each encrypted project's recovery key to open it
+> **Reset the password** sets a new Briefsafe access password. You need each encrypted Briefsafe's recovery key to open it
 > once more, and you need to add the Claude Code token again.
 
-If the project opens but Claude Code has no token, choose **Inner login → Claude** in the project and complete sign-in.
-Check for **Stored. Start a conversation.**, then open a project conversation and send a short prompt.
+If the Briefsafe opens but Claude Code has no token, choose **Inner login → Claude** in the Briefsafe and complete sign-in.
+Check for **Stored. Start a conversation.**, then open a Briefsafe conversation and send a short prompt.
 
 ## Check Windows setup and the work disk
 
@@ -212,7 +212,7 @@ Windows, let it continue after you sign back in. See [Windows](windows.md) for t
 **Work disk not attached · ~/work: Linux system disk** means Whaybench starts with `~/work` on its Linux system disk.
 Close Whaybench and start it again from the Start menu to retry the attachment. If it still fails, check
 `~/.local/share/whaybench/logs/work-disk.log` inside WSL and `%LOCALAPPDATA%\Whaybench\work-disk.log` on Windows.
-Rerun Setup if the disk was never set up. When it attaches, check for your project folders in `~/work`. Look in
+Rerun Setup if the disk was never set up. When it attaches, check for your Briefsafe folders in `~/work`. Look in
 `~/work.unmounted-<date>` for files you wrote while the disk was away.
 
 ## Find logs and turn on detail

@@ -9,7 +9,7 @@ Three words to know:
   entry is a node.
 - A **session** is one conversation with an agent. It can be open in a tab, run in the background, or be closed and
   saved.
-- A **project** is for longer work. It has a map and documents of its own and keeps them apart from your other
+- A **Briefsafe** is for longer work. It has a map and documents of its own and keeps them apart from your other
   conversations. You do not need one to start.
 
 ## Start Whaybench
@@ -37,7 +37,7 @@ Three words to know:
    | Left | **Input** | Send a prompt to the selected conversation. |
    | Middle | **View** | Read pages and files beside the conversation. |
    | Middle, next to **View** | **Notifications** | See what is due or waiting for your choice. |
-   | Middle, next to **View** | **Project** | Open a project and see its map and documents. |
+   | Middle, next to **View** | **Briefsafe** | Open a Briefsafe and see its map and documents. |
    | Right, top | Conversation tab | Work directly in your agent's terminal. |
    | Right, below the conversation | **Answer** | Read saved replies. |
 

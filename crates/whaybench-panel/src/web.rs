@@ -16,7 +16,7 @@ pub fn markdown(md: &str, raw: RawHtml) -> String {
     let mut dest = String::new();
     let events = Parser::new_ext(&md, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS).filter_map(move |ev| Some(match ev {
         Event::Html(t) | Event::InlineHtml(t) if raw != RawHtml::Kept => Event::Text(t),
-        // Text someone else wrote (a Briefsafe project's): its links and images are their words only. Nothing it names
+        // Text someone else wrote (a Briefsafe's): its links and images are their words only. Nothing it names
         // is followed, fetched or handed to another program from here (a web address would reach the host's views);
         // a link's address is shown as text after it, so the reader still sees where it points.
         Event::Start(Tag::Link { dest_url, .. }) if raw == RawHtml::Untrusted => { dest = dest_url.to_string(); return None; }

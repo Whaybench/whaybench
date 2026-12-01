@@ -14,8 +14,8 @@ similar = "2"
 sha1 = "0.10"
 
 [[bin]]
-name = "whaybench-project"
-path = "src/bin/project.rs"
+name = "whaybench-briefsafe"
+path = "src/bin/briefsafe.rs"
 
 [lints]
 workspace = true

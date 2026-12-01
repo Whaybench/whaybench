@@ -1,6 +1,6 @@
 # Command reference
 
-Use these commands to start Whaybench, control its window, and work with conversations, views, projects and files.
+Use these commands to start Whaybench, control its window, and work with conversations, views, Briefsafes and files.
 Replace uppercase placeholders with your own values.
 
 ## Start Whaybench
@@ -17,7 +17,7 @@ Starting it again with the same data directory replaces the running instance. St
 | `--version` | Print the version and build commit. |
 
 Without `--data-dir`, Whaybench uses `WHAYBENCH_DATA_DIR`, then `$XDG_DATA_HOME/whaybench`, then
-`~/.local/share/whaybench`. Use `WHAYBENCH_DATA_DIR` with `whaybench-view`, `whaybench-project` and `whaybench-files`.
+`~/.local/share/whaybench`. Use `WHAYBENCH_DATA_DIR` with `whaybench-view`, `whaybench-briefsafe` and `whaybench-files`.
 
 ```sh
 whaybench --no-session --app alacritty
@@ -29,28 +29,28 @@ Use the running window’s data directory. Most requests return as soon as they 
 
 | After `whaybench ctl` | What it does |
 |---|---|
-| `quit` / `restart` | Close or restart Whaybench. Restart uses the options it was started with and reopens remembered tabs, except those of locked projects. |
+| `quit` / `restart` | Close or restart Whaybench. Restart uses the options it was started with and reopens remembered tabs, except those of locked Briefsafes. |
 | `theme NAME` | Select `default` or an installed theme ID. Check the window to see whether it applies. |
 | `browser detach` / `browser attach` | Move Whaybench’s Firefox to the desktop or back into its panel. |
 | `shot --out FILE.png [--panel N] [--app APP_ID]` | Save a PNG. The default is the whole window. |
-| `session new [--agent ID] [--project ID] [MAP]` | Start a tab. `MAP` is a session ID or an absolute map path. |
-| `session show ID` / `session show --project ID SESSION` | Focus, attach to, or resume a conversation. |
+| `session new [--agent ID] [--briefsafe ID] [MAP]` | Start a tab. `MAP` is a session ID or an absolute map path. |
+| `session show ID` / `session show --briefsafe ID SESSION` | Focus, attach to, or resume a conversation. |
 | `session type ID TEXT` | Submit text to an open tab. Quote `TEXT` as one argument. A text that is only `--help`, `-h` or `--version` cannot be sent. |
 | `session wait ID [SECONDS]` | Print the next answer, or the one already given to what the same caller last typed. The default is 900 seconds. |
 | `session end ID` | End the conversation, close its tab, and hide it from the session list. One working in another terminal is refused: stop it there. |
-| `session list` | List conversations from inside a Briefsafe project. |
+| `session list` | List conversations from inside a Briefsafe. |
 
 An unknown or unreadable theme leaves the current theme in place and is logged by the window. For `shot`, panel numbers
 start at `0`. A matching app takes priority and can be in a background tab. The command removes any existing output
 first, then prints the new path or reports an error such as **No such panel** or a five-second timeout. Whaybench
-removes shots taken while a Briefsafe project is open or a protected view is showing after ten minutes.
+removes shots taken while a Briefsafe is open or a protected view is showing after ten minutes.
 
 `session new` uses `--agent`, else the source session’s agent, else Claude Code. A source session without a map is
 refused. Check a saved map with `whaybench map --file` before you pass it: an unreadable one opens a tab without the
-map. To show a session that works in another terminal, enter `/bg` there first. Open a Briefsafe project before starting
-or showing a tab with `--project`. A project’s map can start a tab only in that project. Inside Briefsafe, `list`,
+map. To show a session that works in another terminal, enter `/bg` there first. Open a Briefsafe before starting
+or showing a tab with `--briefsafe`. A Briefsafe’s map can start a tab only in that Briefsafe. Inside Briefsafe, `list`,
 `type` and `wait` are the available session commands. `type` accepts plain text for running conversations in the same
-project. Text sent from another conversation that starts with `/` or `!` is refused. `wait` reports an error if delivery
+briefsafe. Text sent from another conversation that starts with `/` or `!` is refused. `wait` reports an error if delivery
 is refused, the conversation needs your input, or the time runs out.
 
 ```sh
@@ -99,7 +99,7 @@ whaybench memory search install update
 | `clear` | Remove the saved token. |
 
 A token of the wrong form or a keyring failure exits `1`. Whether a token still works is not checked. You can also sign
-in from **Inner login → Claude** in the project panel.
+in from **Inner login → Claude** in the Briefsafe panel.
 
 ```sh
 whaybench token check
@@ -121,34 +121,31 @@ whaybench token check
 | `detach` / `attach` | Move Firefox to the desktop or back. Wait up to 25 seconds for it to move. |
 
 `new --session` needs a known calling session. `open` reports missing local paths, and a queued request can wait for a
-view to follow its session. Inside Briefsafe, use `open` for project files and web addresses, and `read`, `where` and
-`shot` with `--firefox` for the project's own browser. Errors and `--help` exit `1`.
+view to follow its session. Inside Briefsafe, use `open` for Briefsafe files and web addresses, and `read`, `where` and
+`shot` with `--firefox` for the Briefsafe's own browser. Errors and `--help` exit `1`.
 
 ```sh
 whaybench-view open ./report.pdf 3
 ```
 
-## Work with projects using `whaybench-project`
+## Work with Briefsafes using `whaybench-briefsafe`
 
 `--help` exits `0`. An unknown command exits `2`. Reported operation errors usually exit `1`.
 Use `--session ID` after the command to choose the session for a document working copy or work item.
 
-| After `whaybench-project` | What it does |
+| After `whaybench-briefsafe` | What it does |
 |---|---|
-| `list` / `tree` | Print the project list as JSON, Briefsafe projects included, or show the hierarchy of the older kind. |
-| `for-cwd [DIR]` | Print the ID of the older-kind project linked to the closest directory. Default is your current directory. |
-| `new ID NAME [--desc TEXT] [--path DIR]…` | Create a Briefsafe project. Use `--path` to link directories. |
+| `list` | Print the Briefsafe list as JSON. |
+| `for-cwd [DIR]` | In a Briefsafe, print its ID when it is linked to the closest directory. Default is your current directory. |
+| `new ID NAME [--desc TEXT] [--path DIR]…` | Create a Briefsafe. Use `--path` to link directories. |
 | `new` with `--folder DIR`, `--from SRC`, or `--map FILE` | Choose a Briefsafe folder, copy in files, or seed its map. |
-| `new` with `--encrypt` or `--no-encrypt` | Require encryption or opt out. By default, Briefsafe encrypts its records where it can, and refuses if this data folder ever had an encrypted project. |
-| `new` with `--plain` or `--parent ID` | Create a classic project or a classic subproject. |
-| `move ID PARENT` / `move ID -` | Change a classic project’s parent or move it to the top level. |
-| `convert ID --folder DIR [--from SRC] [--encrypt]` | Move a standalone classic project to Briefsafe. Add `--encrypt` for encryption. |
-| `open ID [--recovery]` / `close ID` | Open a Briefsafe project with its container, or close it. `--recovery` waits for the recovery key on stdin: type it there, not on the command line. |
+| `new` with `--encrypt` or `--no-encrypt` | Require encryption or opt out. By default, Briefsafe encrypts its records where it can, and refuses if this data folder ever had an encrypted Briefsafe. |
+| `open ID [--recovery]` / `close ID` | Open a Briefsafe with its container, or close it. `--recovery` waits for the recovery key on stdin: type it there, not on the command line. |
 | `snapshot ID` / `snapshots ID` | Save or list snapshots. Saving needs a Btrfs subvolume, and deleting old snapshots after it can take minutes. |
-| `restore ID SNAPSHOT` | Restore the whole folder and save its current state first. Close the project before restoring. Deleting old snapshots after it can take minutes. |
-| `forget ID` | Remove a closed Briefsafe project from the list. Its folder stays. |
-| `delete ID [--confirm CODE]` | Delete a closed Briefsafe project for good: its folder, snapshots and vault key. Without `--confirm` it deletes nothing, says what would go and gives the code to confirm with. It can take minutes. Run again, it finishes a delete that stopped part way. |
-| `map ID` / `map-put ID [FILE]` | Print the project map or update it from JSON. Omit `FILE` or use `-` for stdin. |
+| `restore ID SNAPSHOT` | Restore the whole folder and save its current state first. Close the Briefsafe before restoring. Deleting old snapshots after it can take minutes. |
+| `forget ID` | Remove a closed Briefsafe from the list. Its folder stays. |
+| `delete ID [--confirm CODE]` | Delete a closed Briefsafe for good: its folder, snapshots and vault key. Without `--confirm` it deletes nothing, says what would go and gives the code to confirm with. It can take minutes. Run again, it finishes a delete that stopped part way. |
+| `map ID` / `map-put ID [FILE]` | Print the Briefsafe map or update it from JSON. Omit `FILE` or use `-` for stdin. |
 | `show ID DOC` / `outline ID DOC` | Print the document or its headings with line numbers. |
 | `checkout ID DOC` | Print the working copy’s path. A second checkout replaces that copy. |
 | `put ID DOC --what TEXT [--source JSON] [--note TEXT]` | Publish the working copy with a change summary. |
@@ -157,18 +154,17 @@ Use `--session ID` after the command to choose the session for a document workin
 | `change ID DOC EVENT` / `change-items ID EVENT` | Show before and after details. Missing details can print an error with exit `0`. |
 | `queue ID` / `take ID WORK` / `done ID WORK [--note TEXT]` | List, claim, or finish a work item. |
 
-On the host, the commands from `map` to `done` read the older kind’s store. For a Briefsafe project, run them in one of
-its conversations, or set `WHAYBENCH_DATA_DIR` to the open project’s data path that `open ID` prints. `take` prints
+Run the commands from `map` to `done` in one of the Briefsafe’s conversations, or set `WHAYBENCH_DATA_DIR` to the open Briefsafe’s data path that `open ID` prints. `take` prints
 `taken` when you may go on, `already` when the item is done or taken elsewhere, and `missing` when there is none.
 
 A new Briefsafe folder defaults to `~/work/ID` when available, otherwise `~/ID`. Creation fails if required encryption
-is unavailable. Closing can fail if a program still holds the vault open. Restore from outside the project folder, with
+is unavailable. Closing can fail if a program still holds the vault open. Restore from outside the Briefsafe folder, with
 nothing using it. Whaybench keeps the latest 30 snapshots when it can remove older ones. If `put` reports that the
 document changed after checkout, save your edits before checking out again, then reapply them to the new copy.
 
 ```sh
-whaybench-project list
-whaybench-project snapshots notes
+whaybench-briefsafe list
+whaybench-briefsafe snapshots notes
 ```
 
 ## Attach files with `whaybench-files`

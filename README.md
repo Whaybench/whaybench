@@ -53,7 +53,7 @@ To type in Korean, Japanese, Chinese or another language, also install its fcitx
 
 Whaybench updates itself and says so in its status line; **Whaybench → Restart** starts the new version.
 
-- Windows: remove it in **Settings → Apps**. Your projects stay in `%LOCALAPPDATA%\Whaybench\work.vhdx`; see
+- Windows: remove it in **Settings → Apps**. Your Briefsafes stay in `%LOCALAPPDATA%\Whaybench\work.vhdx`; see
   [docs/windows.md](docs/windows.md#removing-everything) to remove them too.
 - Linux: delete `~/.local/lib/whaybench`, `~/.local/lib/whaybench-versions` and the `whaybench*` links in
   `~/.local/bin`. Remove the
@@ -79,38 +79,38 @@ Your data stays in its folder (see below). Going back a version and checking a d
   each session touched.
 - **Layout and look.** Move, resize and stack panels as tabs. Themes set colours, light and depth, see-through panels
   and glass.
-- **Projects.** A project map built from conversation nodes, and documents from your templates.
-- **Briefsafe projects.** For work between you and your AI: a folder of its own, its agents in a container with that
-  folder, its records encrypted while you are logged out, and snapshots you can go back to (see below).
+- **Briefsafes.** For work between you and your AI: a map built from conversation nodes, documents from your
+  templates, a folder of its own, its agents in a container with that folder, its records encrypted while you are logged
+  out, and snapshots you can go back to (see below).
 - **Local.** No server, no account, no telemetry.
 
-## Briefsafe projects
+## Briefsafes
 
-Some work is between you and your AI: a talk about a client, a plan not yet out. Give it a project. Every new project is
-a Briefsafe project: press **New project** in the project panel, log in, and start a conversation in it.
+Some work is between you and your AI: a talk about a client, a plan not yet out. Give it a Briefsafe: press
+**New Briefsafe** in the Briefsafe panel, log in, and start a conversation in it.
 
-- **It stays in the project.** Whaybench gives the project's map, memory and documents to its own conversations only,
+- **It stays in the Briefsafe.** Whaybench gives the Briefsafe's map, memory and documents to its own conversations only,
   and
   has no server to send them to.
-- **The agent sees one folder.** It runs in a rootless podman container with the project folder. Your system's and
+- **The agent sees one folder.** It runs in a rootless podman container with the Briefsafe folder. Your system's and
   agents'
   programs are there too, read only; the rest of your home folder is not.
-- **Encrypted while you are logged out.** The project's conversations, map and memory, and the documents Whaybench keeps
-  for it, are encrypted with gocryptfs under a key in your keyring. A recovery key is shown once, when the project is
+- **Encrypted while you are logged out.** The Briefsafe's conversations, map and memory, and the documents Whaybench keeps
+  for it, are encrypted with gocryptfs under a key in your keyring. A recovery key is shown once, when the Briefsafe is
 made: keep it somewhere safe.
 - **Snapshots.** Press **Save state** to keep the whole folder as it is, and go back to it later.
 
 Know its limits:
 
-- The agent uses its model and the internet, as it does outside a project.
-- Your own files in the project folder are not encrypted, logged out or not. Use disk encryption for those.
-- While a project is logged in, other programs running as you can read all of it. Log out when you are done: quitting
+- The agent uses its model and the internet, as it does outside a Briefsafe.
+- Your own files in the Briefsafe folder are not encrypted, logged out or not. Use disk encryption for those.
+- While a Briefsafe is logged in, other programs running as you can read all of it. Log out when you are done: quitting
   Whaybench can leave it open.
 - The container needs `podman` and an image for your system (Fedora, Ubuntu, Debian); the encryption also needs
-  `gocryptfs` and a keyring; snapshots need btrfs. The Windows setup brings them. Without them a project is made without
+  `gocryptfs` and a keyring; snapshots need btrfs. The Windows setup brings them. Without them a Briefsafe is made without
   that part, and Whaybench says so.
 
-How to set it up, recover it and go back to a snapshot: [Briefsafe projects](docs/guide/briefsafe.md). What exactly is
+How to set it up, recover it and go back to a snapshot: [Briefsafe](docs/guide/briefsafe.md). What exactly is
 protected: [Security](docs/security.md).
 
 ## Your data
@@ -119,7 +119,7 @@ Everything is in `~/.local/share/whaybench`. It is the main thing to copy when y
 sign-ins of the view
 panel's browser, so keep it to yourself. Its `cache` folder can be deleted while Whaybench is closed.
 
-Conversations are kept until you choose otherwise in **Settings → Preferences…**. Each Briefsafe project keeps its own
+Conversations are kept until you choose otherwise in **Settings → Preferences…**. Each Briefsafe keeps its own
 data in its folder, so copy those folders too. Backing up and moving to another computer:
 [Settings and data](docs/reference/settings-and-data.md).
 
@@ -132,7 +132,7 @@ Themes, languages, map styles and document templates are folders. English and Ko
 | Theme | `addons/themes/` | [addons/themes/README.md](addons/themes/README.md) |
 | Language | `addons/languages/` | [addons/languages/README.md](addons/languages/README.md) |
 | Map style | `addons/map-styles/` | [addons/map-styles/README.md](addons/map-styles/README.md) |
-| Document template | `addons/project-docs/` | [addons/project-docs/README.md](addons/project-docs/README.md) |
+| Document template | `addons/briefsafe-docs/` | [addons/briefsafe-docs/README.md](addons/briefsafe-docs/README.md) |
 
 ## Codex CLI
 

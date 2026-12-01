@@ -15,8 +15,8 @@ answers and everything it shows you. Start with the first group, then look up wh
 - [Sessions](guide/sessions.md): conversations, the input box, answers, questions and permissions
 - [Conversation map](guide/conversation-map.md): reading and changing the map, memory, notifications
 - [View and files](guide/view-and-files.md): pages, pictures, the browser, the files an agent touched
-- [Projects](guide/projects.md): a map, documents and history for longer work
-- [Briefsafe projects](guide/briefsafe.md): containers, encryption, snapshots, recovery
+- [Working in a Briefsafe](guide/working-in-a-briefsafe.md): a map, documents and history for longer work
+- [Briefsafe](guide/briefsafe.md): containers, encryption, snapshots, recovery
 - [Agents and add-ons](guide/agents-and-add-ons.md): Claude Code, Codex, themes, languages, styles, templates
 
 ## Reference
@@ -31,4 +31,4 @@ answers and everything it shows you. Start with the first group, then look up wh
 - [Development](development.md): how it fits together, building, testing
 - [Add-on guides](../addons): [agents](../addons/agents/README.md), [languages](../addons/languages/README.md),
   [map styles](../addons/map-styles/README.md), [themes](../addons/themes/README.md),
-  [project documents](../addons/project-docs/README.md)
+  [Briefsafe documents](../addons/briefsafe-docs/README.md)

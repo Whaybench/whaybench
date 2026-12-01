@@ -1,4 +1,4 @@
-//! Markdown structure of a project document: headings, heading paths, sections.
+//! Markdown structure of a Briefsafe document: headings, heading paths, sections.
 use std::{collections::BTreeSet, sync::LazyLock};
 
 use regex::Regex;

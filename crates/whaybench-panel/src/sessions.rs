@@ -125,7 +125,7 @@ fn describe(d: &Data, info: &Value, asking: &std::collections::BTreeSet<String>)
     (title, parts.join(" · "))
 }
 
-/// `only`: one Briefsafe project's conversations alone, as the project panel lists them ("" lists none).
+/// `only`: one Briefsafe's conversations alone, as the Briefsafe panel lists them ("" lists none).
 struct View { query: String, show_hidden: bool, signature: String, first: Option<String>, only: Option<String> }
 
 fn row(title: &str, sub: &str, note: Option<&str>, faded: bool) -> gtk::ListBoxRow {
@@ -154,7 +154,7 @@ const LOOKED_AT_MS: i64 = 183 * 86_400_000;
 fn recent(info: &Value, now: i64) -> bool { now - info.get("lastActive").and_then(Value::as_i64).unwrap_or(0) < LOOKED_AT_MS }
 
 fn redraw(d: &Data, list: &gtk::ListBox, view: &Rc<RefCell<View>>, force: bool) {
-    // One project's list reads that project's conversations, not every one; with none to show, nothing.
+    // One Briefsafe's list reads that Briefsafe's conversations, not every one; with none to show, nothing.
     let one = view.borrow().only.clone();
     let root = match one.as_deref() {
         None => None,
@@ -216,16 +216,16 @@ fn redraw(d: &Data, list: &gtk::ListBox, view: &Rc<RefCell<View>>, force: bool) 
             }
             let held = |s: &Value| open.iter().any(|t| t.tab == text(s, "tab") || t.session.as_deref() == Some(sid(s)));
             let mut hidden = Vec::new();
-            // The host's conversations, then each Briefsafe project's under its name (spec 3.22): a locked one is its name
+            // The host's conversations, then each Briefsafe's under its name (spec 3.22): a locked one is its name
             // only, nothing of its conversations.
             let roots = wb_core::roots::Roots::new(d.clone());
-            let of: Vec<Option<String>> = all.iter().map(|i| roots.project_of(sid(i))).collect();
+            let of: Vec<Option<String>> = all.iter().map(|i| roots.briefsafe_of(sid(i))).collect();
             let groups = only.is_none().then_some(None).into_iter().chain(stubs.iter().filter(|st| only.as_ref().is_none_or(|o| *o == st.id)).map(Some));
             for group in groups {
                 if only.is_some() && group.is_some_and(|st| !st.open()) { continue; }
                 if let Some(st) = group.filter(|_| only.is_none()) {
                     let head = row(&format!("▣ {}", st.name), if st.open() { wb_core::i18n::t("briefsafe-open") } else { wb_core::i18n::t("briefsafe-locked") }, None, !st.open());
-                    head.set_widget_name("__project__");
+                    head.set_widget_name("__briefsafe__");
                     head.set_activatable(false);
                     list.append(&head);
                     if !st.open() { continue; }
@@ -320,9 +320,9 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
 
 fn data_arg(d: &Data) -> Vec<String> { vec!["--data-dir".to_string(), d.root.to_string_lossy().to_string()] }
 
-/// One Briefsafe project's conversations as this panel lists them (the same rows, presses and menu), for the Projects
-/// panel: the list, and what to call to choose the project ("" for none) and draw it anew.
-pub fn of_project(d: &Data) -> (gtk::ListBox, impl Fn(&str) + Clone + 'static) {
+/// One Briefsafe's conversations as this panel lists them (the same rows, presses and menu), for the Briefsafes
+/// panel: the list, and what to call to choose the Briefsafe ("" for none) and draw it anew.
+pub fn of_briefsafe(d: &Data) -> (gtk::ListBox, impl Fn(&str) + Clone + 'static) {
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
     list.set_activate_on_single_click(true);
@@ -349,9 +349,9 @@ fn list_presses(list: &gtk::ListBox, d: &Data, view: &Rc<RefCell<View>>) {
                 id => {
                     sessions::set_focus(&d, id, "person's click");
                     let mut a = data_arg(&d);
-                    // A project's conversation opens as that project's, refused if it has closed since the row was drawn.
-                    match wb_core::roots::Roots::new(d.clone()).project_of(id) {
-                        Some(p) => a.extend(["session".into(), "show".into(), "--project".into(), p, id.to_string()]),
+                    // A Briefsafe's conversation opens as that Briefsafe's, refused if it has closed since the row was drawn.
+                    match wb_core::roots::Roots::new(d.clone()).briefsafe_of(id) {
+                        Some(p) => a.extend(["session".into(), "show".into(), "--briefsafe".into(), p, id.to_string()]),
                         None => a.extend(["session".into(), "show".into(), id.to_string()]),
                     }
                     ctl(&d, a);

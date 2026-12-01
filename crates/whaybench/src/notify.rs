@@ -70,8 +70,8 @@ impl Waiting {
         self.looked = SystemTime::now();
         let stubs = wb_core::roots::stubs(d);
         for (r, e) in wb_core::roots::all_of(d).iter().flat_map(|r| wb_core::paths::list_dir(&wb_core::sessions::state_dir(r)).into_iter().map(move |e| (r.clone(), e))) {
-            // Read in a project's root: its project's, whatever the session's record says (or if it has none).
-            let in_project = (r.root != d.root).then(|| stubs.iter().find(|s| s.root().root == r.root).map(|s| s.name.clone()).unwrap_or_default());
+            // Read in a Briefsafe's root: its Briefsafe's, whatever the session's record says (or if it has none).
+            let in_briefsafe = (r.root != d.root).then(|| stubs.iter().find(|s| s.root().root == r.root).map(|s| s.name.clone()).unwrap_or_default());
             if std::fs::symlink_metadata(&e).and_then(|m| m.modified()).is_ok_and(|t| t < from) { continue; }
             let Some(v) = wb_core::paths::read_text(&e).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { continue };
             let session = e.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -79,9 +79,9 @@ impl Waiting {
             record::detail("session", "waiting told on the desktop", &[("session", if wb_core::map::safe_id(&session).is_ok() { session.clone() } else { "?".into() })]);
             let (d, note) = (d.clone(), v["note"].as_str().unwrap_or("").to_string());
             std::thread::spawn(move || {
-                // A project's conversation is told by its project's name only: the desktop keeps what it is shown.
-                let project = wb_core::roots::Roots::new(d.clone()).project_of(&session).and_then(|id| wb_core::roots::stubs(&d).into_iter().find(|s| s.id == id));
-                let body = match (in_project, project) {
+                // A Briefsafe's conversation is told by its Briefsafe's name only: the desktop keeps what it is shown.
+                let briefsafe = wb_core::roots::Roots::new(d.clone()).briefsafe_of(&session).and_then(|id| wb_core::roots::stubs(&d).into_iter().find(|s| s.id == id));
+                let body = match (in_briefsafe, briefsafe) {
                     (Some(name), _) => name,
                     (None, Some(p)) => p.name,
                     (None, None) => [wb_core::sessions::session_name(&d, &session), note].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · "),

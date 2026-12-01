@@ -29,13 +29,13 @@ fn run(mut args: Vec<String>, data: &Data) -> Result<(), String> {
         args.drain(i..=i + 1);
     }
     let session = session.or_else(|| sessions::target(data)).ok_or(wb_core::i18n::t("no-session"))?;
-    // From the host, a project's conversation is not looked into or written to (spec 3.22).
-    if !wb_core::roots::is_project_root(data) && wb_core::roots::Roots::new(data.clone()).project_of(&session).is_some() { return Err(wb_core::i18n::t("briefsafe-outside-project").into()); }
-    // The session's own root: a project's attachments and memory are the project's (spec 3.22).
+    // From the host, a Briefsafe's conversation is not looked into or written to (spec 3.22).
+    if !wb_core::roots::is_briefsafe_root(data) && wb_core::roots::Roots::new(data.clone()).briefsafe_of(&session).is_some() { return Err(wb_core::i18n::t("briefsafe-outside").into()); }
+    // The session's own root: a Briefsafe's attachments and memory are the Briefsafe's (spec 3.22).
     let at = wb_core::roots::for_session(data, &session);
     let data = &at;
-    // In a project, wildcards only in a pattern's last part (the Files panel lists one folder of the project, no more).
-    if wb_core::roots::is_project_root(data) && args.first().is_some_and(|a| a == "attach")
+    // In a Briefsafe, wildcards only in a pattern's last part (the Files panel lists one folder of the Briefsafe, no more).
+    if wb_core::roots::is_briefsafe_root(data) && args.first().is_some_and(|a| a == "attach")
         && args.iter().skip(2).any(|p| std::path::Path::new(p).parent().is_some_and(|d| d.to_string_lossy().contains(['*', '?', '[']))) {
         return Err(wb_core::i18n::t("briefsafe-pattern-last-part").into());
     }
@@ -68,7 +68,7 @@ fn run(mut args: Vec<String>, data: &Data) -> Result<(), String> {
 }
 
 fn main() {
-    // Asked for: the usage on standard output and a success, as whaybench-project gives it.
+    // Asked for: the usage on standard output and a success, as whaybench-briefsafe gives it.
     if matches!(std::env::args().nth(1).as_deref(), Some("-h" | "--help")) { println!("{HELP}"); return; }
     paths::private_files();
     let Some(root) = paths::resolve(None, |k| std::env::var(k).ok()) else { eprintln!("error: no data directory"); std::process::exit(1) };

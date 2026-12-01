@@ -79,10 +79,10 @@ calls an AI only when you choose something that needs one.
 
 ## Between you and your AI
 
-**Some things are for the two of you.** A talk about a client, an idea not yet out: give it a project of its own. Where
-your system allows it, its agents run in a container with that project's folder, away from the rest of your files.
+**Some things are for the two of you.** A talk about a client, an idea not yet out: give it a Briefsafe of its own. Where
+your system allows it, its agents run in a container with that Briefsafe's folder, away from the rest of your files.
 
-**Kept out of your other chats.** Whaybench gives a project's map, memory and documents to that project's conversations
+**Kept out of your other chats.** Whaybench gives a Briefsafe's map, memory and documents to that Briefsafe's conversations
 only.
 
 **Locked when you log out.** Where encryption is set up, its conversations, map and memory are encrypted on your disk.

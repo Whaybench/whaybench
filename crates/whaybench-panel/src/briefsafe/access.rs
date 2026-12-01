@@ -1,8 +1,8 @@
-//! A Briefsafe project's steps from the panel (log in, log out, snapshot, new), run in the background; the keyring's
+//! A Briefsafe's steps from the panel (log in, log out, snapshot, new), run in the background; the keyring's
 //! password they may wait for; its sign-ins; the lines over its pages.
 use super::*;
 
-/// A step of `whaybench-project` running in the background for one Briefsafe project.
+/// A step of `whaybench-briefsafe` running in the background for one Briefsafe.
 pub(super) struct Job {
     id: String,
     /// open, recover, close or snapshot.
@@ -25,22 +25,22 @@ pub(super) struct Asking { /** What was shown when the step began. */ from: Stri
 
 pub(super) fn stub_of(d: &Data, id: &str) -> Option<wb_core::roots::Stub> { wb_core::roots::stubs(d).into_iter().find(|s| s.id == id) }
 
-/// Runs a step of `whaybench-project` for a Briefsafe project in the background (keyring and podman can take long);
+/// Runs a step of `whaybench-briefsafe` for a Briefsafe in the background (keyring and podman can take long);
 /// `input` goes to its standard input (a recovery key), never on its command line. One at a time: another is said.
 pub(super) fn start_job(p: &mut P, id: &str, kind: &str, what: &str, args: &[&str], input: Option<String>) {
     if let Some(j) = &p.job { status::say(&p.d, &wb_core::i18n::f("briefsafe-busy", &[("what", j.what.clone())]), 5); return; }
     // Said when it cannot even start (no program, a full disk), not left as a press that did nothing.
     let fail = |p: &mut P, why: String| {
-        // A project not made yet has no page to say it on.
+        // A Briefsafe not made yet has no page to say it on.
         if kind == "new" { let _ = std::fs::remove_file(new_map_file(&p.d, id)); status::say(&p.d, &wb_core::i18n::f("creation-failed", &[("e", why)]), 12); } else { p.bs_msg.insert(id.into(), (kind.into(), why)); }
     };
-    let Ok(exe) = std::env::current_exe() else { return fail(p, "whaybench-project not found".into()) };
-    let dir = p.d.cache().join("project-jobs");
+    let Ok(exe) = std::env::current_exe() else { return fail(p, "whaybench-briefsafe not found".into()) };
+    let dir = p.d.cache().join("briefsafe-jobs");
     let _ = std::fs::create_dir_all(&dir);
     let (out, err) = (dir.join(format!("{id}.out")), dir.join(format!("{id}.err")));
     let files = std::fs::File::create(&out).and_then(|o| std::fs::File::create(&err).map(|e| (o, e)));
     let (o, e) = match files { Ok(f) => f, Err(e) => return fail(p, e.to_string()) };
-    let mut c = std::process::Command::new(exe.with_file_name("whaybench-project"));
+    let mut c = std::process::Command::new(exe.with_file_name("whaybench-briefsafe"));
     // A session of its own: stopped past its time, what it started (podman, gocryptfs) goes with it, and the terminal
     // Whaybench was started from is not its to write a recovery key on.
     // Safety: setsid is async-signal-safe.
@@ -52,7 +52,7 @@ pub(super) fn start_job(p: &mut P, id: &str, kind: &str, what: &str, args: &[&st
             let from = shown_at(p);
             p.job = Some(Job { id: id.into(), kind: kind.into(), what: what.into(), child, started: std::time::Instant::now(), out, err, args: args.iter().map(|a| a.to_string()).collect(), input, from });
             super::job_started();
-            // Another project's message stays for it.
+            // Another Briefsafe's message stays for it.
             p.bs_msg.remove(id);
             p.stamp.clear();
         }
@@ -66,7 +66,7 @@ fn for_person(said: &str) -> String {
     let plain = |k: &str| wb_core::i18n::t(k).to_string();
     let with = |k: &str, what: &str| wb_core::i18n::f(k, &[("what", what.trim().to_string())]);
     match said {
-        t if t.contains("does not open this project's vault") => plain("failed-recovery-key"),
+        t if t.contains("does not open this Briefsafe's vault") => plain("failed-recovery-key"),
         t if t.contains("64 hexadecimal digits") => plain("failed-recovery-form"),
         t if t.contains("the keyring did not answer") => plain("failed-keyring-silent"),
         t if t.contains("opens only in its container") => plain("failed-needs-container"),
@@ -74,17 +74,17 @@ fn for_person(said: &str) -> String {
         t if t.contains("podman could not fetch ") => with("failed-image", t.rsplit("podman could not fetch ").next().unwrap_or_default()),
         t if t.contains("container could not be paused") => plain("failed-pause"),
         t if t.contains("vault stays open") => plain("failed-vault-close"),
-        t if t.contains(" does not hold project ") => with("failed-no-data", t.split(" does not hold project ").next().unwrap_or_default()),
+        t if t.contains(" does not hold Briefsafe ") => with("failed-no-data", t.split(" does not hold Briefsafe ").next().unwrap_or_default()),
         t => t.to_string(),
     }
 }
 
-/// A finished step: what it said, kept for its project. A step past its time (a keyring that never answers, an image
+/// A finished step: what it said, kept for its Briefsafe. A step past its time (a keyring that never answers, an image
 /// that never comes) is stopped and said so. True when one finished.
 pub(super) fn poll_job(p: &mut P) -> bool {
     if p.job.is_none() { next_close(p); }
     let Some(job) = p.job.as_mut() else { return false };
-    // A snapshot deletes old ones after it, file by file where the mount option is not: minutes on a big project.
+    // A snapshot deletes old ones after it, file by file where the mount option is not: minutes on a big Briefsafe.
     let limit = match job.kind.as_str() { "open" | "recover" => 600, "new" => 420, "snapshot" => 1800, _ => 120 };
     let done = matches!(job.child.try_wait(), Ok(Some(_)));
     let late = !done && job.started.elapsed().as_secs() > limit;
@@ -93,12 +93,12 @@ pub(super) fn poll_job(p: &mut P) -> bool {
     if late {
         // Safety: kill on the process group the job leads (made with setsid); its own id is that group's.
         unsafe { libc::kill(-(job.child.id() as i32), libc::SIGKILL) };
-        // A snapshot stopped half way would leave the project's container paused.
+        // A snapshot stopped half way would leave the Briefsafe's container paused.
         // Off the panel's thread: podman may be what is slow.
         if job.kind == "snapshot" && let Some(st) = stub_of(&p.d, &job.id) { std::thread::spawn(move || wb_core::container::unpause(&st)); }
         // A log in stopped half way may leave the vault open behind a locked page: closed again.
         if (job.kind == "open" || job.kind == "recover") && let Ok(exe) = std::env::current_exe() {
-            let _ = std::process::Command::new(exe.with_file_name("whaybench-project")).args(["close", &job.id]).env(wb_core::paths::ENV_DATA_DIR, &p.d.root)
+            let _ = std::process::Command::new(exe.with_file_name("whaybench-briefsafe")).args(["close", &job.id]).env(wb_core::paths::ENV_DATA_DIR, &p.d.root)
                 .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         }
     }
@@ -126,7 +126,7 @@ pub(super) fn poll_job(p: &mut P) -> bool {
         return true;
     }
     if job.kind == "new" { let _ = std::fs::remove_file(new_map_file(&p.d, &job.id)); }
-    // A project that could not be made has no page to say it on: the status line does.
+    // A Briefsafe that could not be made has no page to say it on: the status line does.
     if job.kind == "new" && (late || !ok) {
         let why = if late { wb_core::i18n::t("briefsafe-too-long").to_string() } else { said.clone() };
         status::say(&p.d, &wb_core::i18n::f("creation-failed", &[("e", why)]), 12);
@@ -151,7 +151,7 @@ pub(super) fn poll_job(p: &mut P) -> bool {
     true
 }
 
-/// The next log out waiting, of a project still open (the others go after it, one step at a time).
+/// The next log out waiting, of a Briefsafe still open (the others go after it, one step at a time).
 fn next_close(p: &mut P) {
     while !p.close_after.is_empty() && !stub_of(&p.d, &p.close_after[0]).is_some_and(|st| st.open()) { p.close_after.remove(0); }
     if p.close_after.is_empty() { return; }
@@ -159,13 +159,13 @@ fn next_close(p: &mut P) {
     start_job(p, &id, "close", wb_core::i18n::t("briefsafe-closing"), &["close", &id], None);
 }
 
-/// What the last step of this project said, if it did not work.
+/// What the last step of this Briefsafe said, if it did not work.
 fn msg_for<'a>(p: &'a P, id: &str) -> Option<(&'a str, &'a str)> { p.bs_msg.get(id).map(|m| (m.0.as_str(), m.1.as_str())) }
 
-/// A step for this project is running, and it hides its content (logging in).
+/// A step for this Briefsafe is running, and it hides its content (logging in).
 pub(super) fn opening(p: &P, id: &str) -> bool { p.job.as_ref().is_some_and(|j| j.id == id && (j.kind == "open" || j.kind == "recover")) }
 
-/// The page of a Briefsafe project that is not open: locked, a step running, or why the last one did not work.
+/// The page of a Briefsafe that is not open: locked, a step running, or why the last one did not work.
 pub(super) fn closed_page(p: &P, st: &wb_core::roots::Stub) -> String {
     PAGE_OF.with(|k| *k.borrow_mut() = bs_key(&st.id));
     let t = |k: &str| wb_core::i18n::t(k).to_string();
@@ -189,7 +189,7 @@ pub(super) fn closed_page(p: &P, st: &wb_core::roots::Stub) -> String {
     format!("<!doctype html><meta charset='utf-8'><style>{}</style><body>{body}</body>", style(&p.d))
 }
 
-/// Over an open Briefsafe project's pages, in lines of the panel's own (none of the project's text is in them but its
+/// Over an open Briefsafe's pages, in lines of the panel's own (none of the Briefsafe's text is in them but its
 /// name, escaped): its name and when its state was last saved; what can be done with it; a step running, or why the
 /// last one did not work.
 pub(super) fn set_lines(p: &P, st: Option<&wb_core::roots::Stub>) {
@@ -211,7 +211,7 @@ pub(super) fn set_lines(p: &P, st: Option<&wb_core::roots::Stub>) {
     }).unwrap_or_default();
     p.path.remove_css_class("small");
     set(&p.path, format!("<span size='larger' weight='bold'>{}</span>  <span size='smaller' alpha='60%'>{}</span>", e(&st.name), e(&saved)));
-    // Claude Code's sign-in is one token for every project; an add-on agent's is the project's own, made in its
+    // Claude Code's sign-in is one token for every Briefsafe; an add-on agent's is the Briefsafe's own, made in its
     // container. Without a container its agents use the person's own.
     let mut logins = vec![a("token", "Claude")];
     if wb_core::container::opened_isolated(st) {
@@ -237,7 +237,7 @@ pub(super) fn set_lines(p: &P, st: Option<&wb_core::roots::Stub>) {
     set(&p.agents, if p.tab == SESSIONS && p.over.is_none() { new } else { String::new() });
 }
 
-pub(super) fn new_map_file(d: &Data, pid: &str) -> std::path::PathBuf { d.cache().join("project-jobs").join(format!("{pid}.map.json")) }
+pub(super) fn new_map_file(d: &Data, bid: &str) -> std::path::PathBuf { d.cache().join("briefsafe-jobs").join(format!("{bid}.map.json")) }
 
 /// Asks the keyring's password for a step that could not go on without it (or a new password, where there is no
 /// keyring yet), opens the keyring with it and runs the step again. Nothing of it is kept.
@@ -327,7 +327,7 @@ pub(super) fn ask_keyring(s_: &Shared) {
     one.grab_focus();
 }
 
-/// A terminal in the view where the person makes the Claude Code token the projects' conversations sign in with
+/// A terminal in the view where the person makes the Claude Code token the Briefsafes' conversations sign in with
 /// (`claude setup-token`): whaybench-term reads it off the screen and stores it in the keyring, and the terminal
 /// closes by itself; where it finds none, the person pastes it (`whaybench token set`). The token is seen there only,
 /// never in a conversation.
@@ -341,8 +341,8 @@ fn token_terminal(d: &Data) {
     if let Err(e) = wb_core::view::terminal(d, &["sh".into(), "-c".into(), script]) { status::say(d, &wb_core::i18n::f("briefsafe-failed", &[("why", e.to_string())]), 8); }
 }
 
-/// Signs an add-on agent in for this project, in its container: a terminal of the view with the agent's own sign-in,
-/// the page it asks for in the browser beside it. The login stays in the project.
+/// Signs an add-on agent in for this Briefsafe, in its container: a terminal of the view with the agent's own sign-in,
+/// the page it asks for in the browser beside it. The login stays in the Briefsafe.
 fn agent_login(d: &Data, id: &str, agent: &str) {
     let (Some(st), Ok(agent)) = (stub_of(d, id).filter(|st| st.open() && wb_core::container::opened_isolated(st)), wb_core::agents::load(&d.root, agent)) else { return };
     // Not an add-on the program brings: confirmed where its conversations are, first.
@@ -360,11 +360,11 @@ fn agent_login(d: &Data, id: &str, agent: &str) {
     });
 }
 
-/// A Briefsafe project's step from its page: log in or out, a snapshot, a conversation (spec 3.22).
+/// A Briefsafe's step from its page: log in or out, a snapshot, a conversation (spec 3.22).
 pub(super) fn briefsafe_clicked(s_: &Shared, what: &str) {
     let (d, win, id) = { let p = s_.borrow(); (p.d.clone(), p.win.clone(), p.bs.clone()) };
     let Some(id) = id else { return };
-    // A link names the project its page was drawn for: pressed on a page left from another project, it does nothing.
+    // A link names the Briefsafe its page was drawn for: pressed on a page left from another Briefsafe, it does nothing.
     let Some(what) = what.strip_prefix(&format!("{id}:")) else { return };
     let t = |k: &str| wb_core::i18n::t(k).to_string();
     match what {
@@ -382,7 +382,7 @@ pub(super) fn briefsafe_clicked(s_: &Shared, what: &str) {
         }
         "close" => {
             // Its conversations close with it: said first when some are open.
-            let tabs = sessions::open_tabs(&d).iter().filter(|tab| sessions::tab_project(&d, &tab.tab).as_deref() == Some(id.as_str())).count();
+            let tabs = sessions::open_tabs(&d).iter().filter(|tab| sessions::tab_briefsafe(&d, &tab.tab).as_deref() == Some(id.as_str())).count();
             let s2 = s_.clone();
             let id2 = id.clone();
             let go = move || {
@@ -395,11 +395,11 @@ pub(super) fn briefsafe_clicked(s_: &Shared, what: &str) {
         }
         "token" => token_terminal(&d),
         other => {
-            // A step of this project (its state being saved holds its container still): after it.
+            // A step of this Briefsafe (its state being saved holds its container still): after it.
             let busy = s_.borrow().job.as_ref().filter(|j| j.id == id).map(|j| j.what.clone());
             if let Some(what) = busy { status::say(&d, &wb_core::i18n::f("briefsafe-busy", &[("what", what)]), 5); return; }
             if let Some(agent) = other.strip_prefix("new:") {
-                crate::common::ctl(&d, vec!["--data-dir".into(), d.root.to_string_lossy().to_string(), "session".into(), "new".into(), "--project".into(), id, "--agent".into(), agent.to_string()]);
+                crate::common::ctl(&d, vec!["--data-dir".into(), d.root.to_string_lossy().to_string(), "session".into(), "new".into(), "--briefsafe".into(), id, "--agent".into(), agent.to_string()]);
             } else if let Some(agent) = other.strip_prefix("login:") {
                 agent_login(&d, &id, agent);
             }

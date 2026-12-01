@@ -1,31 +1,31 @@
-//! Data roots (spec 3.22). The host's data folder, and one more per Briefsafe project, laid out like a data folder.
-//! A project's data rests in `<project folder>/.whaybench` (later sealed in a vault there). Open, it is seen at one
-//! place, `<host data>/cache/open/<id>`: the same path for the host's programs and inside the project's container, so
-//! paths in requests mean the same on both sides. Closed, that place is gone and nothing of the project is seen.
-//! The host's folder keeps only a stub per project, `projects/<id>.json`. Host programs (compositor, panels,
-//! terminal) look in the host root and in every open project's.
+//! Data roots (spec 3.22). The host's data folder, and one more per Briefsafe, laid out like a data folder.
+//! A Briefsafe's data rests in `<Briefsafe folder>/.whaybench` (later sealed in a vault there). Open, it is seen at one
+//! place, `<host data>/cache/open/<id>`: the same path for the host's programs and inside the Briefsafe's container, so
+//! paths in requests mean the same on both sides. Closed, that place is gone and nothing of the Briefsafe is seen.
+//! The host's folder keeps only a stub per Briefsafe, `briefsafes/<id>.json`. Host programs (compositor, panels,
+//! terminal) look in the host root and in every open Briefsafe's.
 use std::{fs, path::{Path, PathBuf}};
 
 use serde_json::{Value, json};
 
 use crate::paths::{Data, write_atomic};
 
-/// The folder in a project folder that holds the project's data.
-pub const PROJECT_DATA: &str = ".whaybench";
+/// The folder in a Briefsafe folder that holds the Briefsafe's data.
+pub const BRIEFSAFE_DATA: &str = ".whaybench";
 
-/// Claude Code's folder of a project's agents, in its data root: their settings and transcripts.
+/// Claude Code's folder of a Briefsafe's agents, in its data root: their settings and transcripts.
 pub const CLAUDE_DIR: &str = "claude";
 
-/// The file that names, where a project's data rests, the project it belongs to. Checked before opening, so a moved
-/// or replaced folder is not opened as the project. Whether a data folder is a project's is told by its path.
+/// The file that names, where a Briefsafe's data rests, the Briefsafe it belongs to. Checked before opening, so a moved
+/// or replaced folder is not opened as the Briefsafe. Whether a data folder is a Briefsafe's is told by its path.
 pub const MARKER: &str = "briefsafe.json";
 
-/// A host stub: what the host knows of a Briefsafe project, open or not.
+/// A host stub: what the host knows of a Briefsafe, open or not.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stub { pub id: String, pub name: String, pub folder: PathBuf, pub open_at: PathBuf,
-    /// Its data is encrypted (a gocryptfs vault in `<folder>/.whaybench`), open only while the project is.
+    /// Its data is encrypted (a gocryptfs vault in `<folder>/.whaybench`), open only while the Briefsafe is.
     pub vault: bool,
-    /// When this project was made (its marker's `made`): told apart from another made with the same id at the same
+    /// When this Briefsafe was made (its marker's `made`): told apart from another made with the same id at the same
     /// place, and its vault's key and run folder named by it. Empty for a stub from before it was kept.
     pub made: String }
 
@@ -33,12 +33,12 @@ impl Stub {
     pub fn new(host: &Data, id: &str, name: &str, folder: &Path) -> Self {
         Stub { id: id.into(), name: name.into(), folder: folder.to_path_buf(), open_at: open_dir(host, id), vault: false, made: String::new() }
     }
-    /// Where the project's data rests.
-    /// Where the project's data is as files: in its folder, or for a vault where the vault opens.
-    pub fn stored(&self) -> Data { if self.vault { Data::new(crate::vault::mountpoint(self)) } else { Data::new(self.folder.join(PROJECT_DATA)) } }
-    /// The project's data root as programs see it while it is open.
+    /// Where the Briefsafe's data rests.
+    /// Where the Briefsafe's data is as files: in its folder, or for a vault where the vault opens.
+    pub fn stored(&self) -> Data { if self.vault { Data::new(crate::vault::mountpoint(self)) } else { Data::new(self.folder.join(BRIEFSAFE_DATA)) } }
+    /// The Briefsafe's data root as programs see it while it is open.
     pub fn root(&self) -> Data { Data::new(self.open_at.clone()) }
-    /// Open: the host's own link at its open place points to where its data rests. Nothing the project's agents can
+    /// Open: the host's own link at its open place points to where its data rests. Nothing the Briefsafe's agents can
     /// write decides it.
     pub fn open(&self) -> bool {
         fs::symlink_metadata(&self.open_at).is_ok_and(|m| m.file_type().is_symlink())
@@ -46,12 +46,12 @@ impl Stub {
             // A vault's link alone is not enough: where it points is an empty folder unless the vault is there.
             && (!self.vault || crate::vault::ready(self))
     }
-    /// The open vault's own marker (inside the encrypted data) names this project: it opened with the right key.
+    /// The open vault's own marker (inside the encrypted data) names this Briefsafe: it opened with the right key.
     pub fn intact_open(&self) -> bool {
         crate::beneath::read(&self.stored().root, Path::new(MARKER), 4096).ok().and_then(|t| serde_json::from_slice::<Value>(&t).ok())
             .is_some_and(|v| v["id"] == self.id.as_str())
     }
-    /// Where its data rests is this project's (its marker names it).
+    /// Where its data rests is this Briefsafe's (its marker names it).
     pub fn intact(&self) -> bool {
         // Beneath where the data rests, as any file its agents can change: no link, no pipe, a few bytes.
         // A vault's is beside its encrypted data (readable closed, and out of its agents' reach).
@@ -61,8 +61,8 @@ impl Stub {
     }
 }
 
-/// Where an open project's data is seen: the same path on the host and in its container.
-/// Where a new project's folder goes when none is named: `~/work/<id>` (the work disk on Windows), else the home
+/// Where an open Briefsafe's data is seen: the same path on the host and in its container.
+/// Where a new Briefsafe's folder goes when none is named: `~/work/<id>` (the work disk on Windows), else the home
 /// folder's `<id>`; a name in use gets a number.
 pub fn default_folder(id: &str) -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
@@ -74,11 +74,11 @@ pub fn default_folder(id: &str) -> Option<PathBuf> {
 
 pub fn open_dir(host: &Data, id: &str) -> PathBuf { host.cache().join("open").join(id) }
 
-/// Opens a project whose data is not sealed: its data is seen at its open place (a link to where it rests).
+/// Opens a Briefsafe whose data is not sealed: its data is seen at its open place (a link to where it rests).
 pub fn open_plain(s: &Stub) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind};
     if s.open() { return Ok(()); }
-    if !s.intact() { return Err(Error::new(ErrorKind::NotFound, format!("{} does not hold project {}'s data (moved or deleted?)", s.stored().root.display(), s.id))); }
+    if !s.intact() { return Err(Error::new(ErrorKind::NotFound, format!("{} does not hold Briefsafe {}'s data (moved or deleted?)", s.stored().root.display(), s.id))); }
     if let Some(parent) = s.open_at.parent() { fs::create_dir_all(parent)?; }
     match fs::symlink_metadata(&s.open_at) {
         Ok(m) if m.file_type().is_symlink() => fs::remove_file(&s.open_at)?,
@@ -90,22 +90,41 @@ pub fn open_plain(s: &Stub) -> std::io::Result<()> {
     std::os::unix::fs::symlink(&s.stored().root, &s.open_at)
 }
 
-/// Closes a project opened by `open_plain`: its open place goes; where the data rests is untouched.
+/// Closes a Briefsafe opened by `open_plain`: its open place goes; where the data rests is untouched.
 pub fn close_plain(s: &Stub) -> std::io::Result<()> {
     if fs::symlink_metadata(&s.open_at).is_ok_and(|m| m.file_type().is_symlink()) { fs::remove_file(&s.open_at)?; }
     Ok(())
 }
 
-fn stub_path(host: &Data, id: &str) -> PathBuf { host.root.join("projects").join(format!("{id}.json")) }
+/// Data from before the name Briefsafe (0.10.4 and earlier), moved once to its names now: `projects/` (the host's
+/// stubs, or a Briefsafe's own store with a `project.json` each) and the document templates' `addons/project-docs/`.
+pub fn rename_old(d: &Data) {
+    use crate::paths::{exists, list_dir, read_text, rename};
+    let (old, new) = (d.root.join("projects"), d.root.join("briefsafes"));
+    if exists(&old) && !exists(&new) && rename(&old, &new).is_ok() {
+        for dir in list_dir(&new) {
+            let (from, to) = (dir.join("project.json"), dir.join("briefsafe.json"));
+            // Its documents' template originals were in the old add-on folder.
+            if let Ok(t) = read_text(&from) && write_atomic(&to, t.replace("/addons/project-docs/", "/addons/briefsafe-docs/")).is_ok() { let _ = crate::paths::remove_file(&from); }
+        }
+    }
+    let (old, new) = (d.root.join("addons/project-docs"), d.root.join("addons/briefsafe-docs"));
+    if exists(&old) && !exists(&new) && rename(&old, &new).is_ok() {
+        let marker = d.root.join("addons/installed.json");
+        if let Ok(t) = read_text(&marker) { let _ = write_atomic(&marker, t.replace("\"project-docs/", "\"briefsafe-docs/")); }
+    }
+}
+
+fn stub_path(host: &Data, id: &str) -> PathBuf { host.root.join("briefsafes").join(format!("{id}.json")) }
 
 pub fn write_stub(host: &Data, s: &Stub) -> std::io::Result<()> {
     write_atomic(&stub_path(host, &s.id), serde_json::to_string_pretty(&json!({"id": s.id, "name": s.name, "kind": "briefsafe", "folder": s.folder, "vault": s.vault, "made": s.made})).unwrap_or_default())
 }
 
-/// Marks a data folder as a project's own (written where the project's data rests).
+/// Marks a data folder as a Briefsafe's own (written where the Briefsafe's data rests).
 pub fn write_marker(stored: &Data, id: &str) -> std::io::Result<()> { write_marker_as(stored, id, &new_made()) }
 
-/// A new `made`: this making of a project, told from an earlier one with the same id (its snapshots are not this one's).
+/// A new `made`: this making of a Briefsafe, told from an earlier one with the same id (its snapshots are not this one's).
 pub fn new_made() -> String { format!("{}-{}", crate::clock::now_ms(), std::process::id()) }
 
 pub fn write_marker_as(stored: &Data, id: &str, made: &str) -> std::io::Result<()> {
@@ -114,14 +133,14 @@ pub fn write_marker_as(stored: &Data, id: &str, made: &str) -> std::io::Result<(
 
 pub fn remove_stub(host: &Data, id: &str) { let _ = fs::remove_file(stub_path(host, id)); }
 
-/// The host's stubs, by id. A folder `projects/<id>/` beside them is a project of the older kind.
+/// The host's stubs, by id. A folder beside them (a project of a build before 0.10.5) is not one.
 pub fn stubs(host: &Data) -> Vec<Stub> {
     // Read many times a second (the window's request loop, the panels): the files are read again only when the
     // folder's names or time changed (a stub is written by rename; two changes can fall in one tick of the clock).
     use std::sync::Mutex;
     type Kept = (PathBuf, std::time::SystemTime, Vec<std::ffi::OsString>, Vec<Stub>);
     static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
-    let dir = host.root.join("projects");
+    let dir = host.root.join("briefsafes");
     let Ok(changed) = fs::metadata(&dir).and_then(|m| m.modified()) else { return Vec::new() };
     // Each file's name and change time: a stub edited in place counts too.
     let mut names: Vec<std::ffi::OsString> = fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| {
@@ -139,7 +158,7 @@ pub fn stubs(host: &Data) -> Vec<Stub> {
 }
 
 fn read_stubs(host: &Data) -> Vec<Stub> {
-    let mut all: Vec<Stub> = fs::read_dir(host.root.join("projects")).into_iter().flatten().flatten()
+    let mut all: Vec<Stub> = fs::read_dir(host.root.join("briefsafes")).into_iter().flatten().flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json") && e.path().is_file())
         .filter_map(|e| serde_json::from_str::<Value>(&fs::read_to_string(e.path()).ok()?).ok())
         .filter(|v| v["kind"] == "briefsafe")
@@ -156,61 +175,61 @@ pub struct Roots { pub host: Data }
 impl Roots {
     pub fn new(host: Data) -> Self { Roots { host } }
 
-    /// The open projects' roots, with their ids.
-    pub fn projects(&self) -> Vec<(String, Data)> {
+    /// The open Briefsafes' roots, with their ids.
+    pub fn briefsafes(&self) -> Vec<(String, Data)> {
         stubs(&self.host).into_iter().filter(Stub::open).map(|s| { let r = s.root(); (s.id, r) }).collect()
     }
 
-    /// The host root first, then each open project's.
-    pub fn all(&self) -> Vec<Data> { std::iter::once(self.host.clone()).chain(self.projects().into_iter().map(|p| p.1)).collect() }
+    /// The host root first, then each open Briefsafe's.
+    pub fn all(&self) -> Vec<Data> { std::iter::once(self.host.clone()).chain(self.briefsafes().into_iter().map(|p| p.1)).collect() }
 
-    /// The project a session belongs to; none: a host session.
-    pub fn project_of(&self, session: &str) -> Option<String> {
-        // A host conversation stays the host's, whatever a project writes under its number.
+    /// The Briefsafe a session belongs to; none: a host session.
+    pub fn briefsafe_of(&self, session: &str) -> Option<String> {
+        // A host conversation stays the host's, whatever a Briefsafe writes under its number.
         if has_session(&self.host, session) { return None; }
-        self.projects().into_iter().find(|(_, d)| has_session(d, session)).map(|p| p.0)
+        self.briefsafes().into_iter().find(|(_, d)| has_session(d, session)).map(|p| p.0)
     }
 
-    /// The root of a session: the project's that has its record, else the host's (a session not written yet is
+    /// The root of a session: the Briefsafe's that has its record, else the host's (a session not written yet is
     /// the host's until its record appears).
     pub fn of_session(&self, session: &str) -> Data { self.known(session).unwrap_or_else(|| self.host.clone()) }
 
-    /// The root that holds a session's record, if any does. Writers go by this: a closed project's session is in no
+    /// The root that holds a session's record, if any does. Writers go by this: a closed Briefsafe's session is in no
     /// root, and its writes are not sent to the host's.
     pub fn known(&self, session: &str) -> Option<Data> {
         if has_session(&self.host, session) { return Some(self.host.clone()); }
-        self.projects().into_iter().find(|(_, d)| has_session(d, session)).map(|p| p.1)
+        self.briefsafes().into_iter().find(|(_, d)| has_session(d, session)).map(|p| p.1)
     }
 }
 
-/// Whether this data folder is a project's own (its agents' and the project's, not the host's).
+/// Whether this data folder is a Briefsafe's own (its agents' and the Briefsafe's, not the host's).
 /// Told by its path (`.../cache/open/<id>`), the same on the host and in the container: nothing inside it decides.
-pub fn is_project_root(d: &Data) -> bool {
+pub fn is_briefsafe_root(d: &Data) -> bool {
     d.root.parent().is_some_and(|p| p.file_name().is_some_and(|n| n == "open") && p.parent().is_some_and(|c| c.file_name().is_some_and(|n| n == "cache")))
 }
 
-/// The root a session's files are in, for a caller holding `d`: a project's programs hold their own root, the
-/// host's hold the host's and find a project session in its project.
-pub fn for_session(d: &Data, session: &str) -> Data { if is_project_root(d) { d.clone() } else { Roots::new(d.clone()).of_session(session) } }
+/// The root a session's files are in, for a caller holding `d`: a Briefsafe's programs hold their own root, the
+/// host's hold the host's and find a Briefsafe session in its Briefsafe.
+pub fn for_session(d: &Data, session: &str) -> Data { if is_briefsafe_root(d) { d.clone() } else { Roots::new(d.clone()).of_session(session) } }
 
 /// The roots to list sessions from, for a caller holding `d`.
-pub fn all_of(d: &Data) -> Vec<Data> { if is_project_root(d) { vec![d.clone()] } else { Roots::new(d.clone()).all() } }
+pub fn all_of(d: &Data) -> Vec<Data> { if is_briefsafe_root(d) { vec![d.clone()] } else { Roots::new(d.clone()).all() } }
 
 /// The root holding a session's record for a caller holding `d`, if any: for writes about an existing session.
 pub fn known_session(d: &Data, session: &str) -> Option<Data> {
-    if is_project_root(d) { has_session(d, session).then(|| d.clone()) } else { Roots::new(d.clone()).known(session) }
+    if is_briefsafe_root(d) { has_session(d, session).then(|| d.clone()) } else { Roots::new(d.clone()).known(session) }
 }
 
-// In a project's root by `beneath`: no link at the record, nor on the way to it (a `sessions` that is a link).
+// In a Briefsafe's root by `beneath`: no link at the record, nor on the way to it (a `sessions` that is a link).
 fn has_session(d: &Data, session: &str) -> bool {
     if crate::map::safe_id(session).is_err() { return false; }
     let record = d.root.join("sessions").join(format!("{session}.json"));
-    crate::paths::meta(&record).is_ok_and(|m| m.is_file()) && (is_project_root(d) || fs::symlink_metadata(&record).is_ok_and(|m| m.is_file()))
+    crate::paths::meta(&record).is_ok_and(|m| m.is_file()) && (is_briefsafe_root(d) || fs::symlink_metadata(&record).is_ok_and(|m| m.is_file()))
 }
 
-/// The project data root a folder is in, if it is inside a Briefsafe project folder.
-pub fn project_root_of(host: &Data, dir: &Path) -> Option<Stub> {
-    // Compared as real paths, so a folder reached through a link is still found; the deepest project wins.
+/// The Briefsafe data root a folder is in, if it is inside a Briefsafe folder.
+pub fn briefsafe_root_of(host: &Data, dir: &Path) -> Option<Stub> {
+    // Compared as real paths, so a folder reached through a link is still found; the deepest Briefsafe wins.
     let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let dir = real(dir);
     stubs(host).into_iter().filter(|s| dir.starts_with(real(&s.folder))).max_by_key(|s| s.folder.components().count())
@@ -227,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn the_host_opens_an_open_projects_memory_but_not_through_its_links() {
+    fn the_host_opens_an_open_briefsafes_memory_but_not_through_its_links() {
         let dir = tempfile::tempdir().unwrap();
         let host = Data::new(dir.path().join("host"));
         let stub = Stub::new(&host, "up", "Up", &dir.path().join("up"));
@@ -252,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn clearing_a_projects_question_never_removes_a_host_file() {
+    fn clearing_a_briefsafes_question_never_removes_a_host_file() {
         let dir = tempfile::tempdir().unwrap();
         let host = Data::new(dir.path().join("host"));
         let stub = Stub::new(&host, "up", "Up", &dir.path().join("up"));
@@ -260,7 +279,7 @@ mod tests {
         write_marker(&stub.stored(), "up").unwrap();
         open_plain(&stub).unwrap();
         fs::write(host.root.join("settings.json"), "{}").unwrap();
-        // The project's question folder made a link to the host's data folder.
+        // The Briefsafe's question folder made a link to the host's data folder.
         let asks = crate::ask::request_file(&stub.root().root, "settings").parent().unwrap().to_path_buf();
         fs::create_dir_all(asks.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&host.root, &asks).unwrap();
@@ -270,7 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn a_view_held_on_a_projects_page_is_not_noted_on_the_host() {
+    fn a_view_held_on_a_briefsafes_page_is_not_noted_on_the_host() {
         let dir = tempfile::tempdir().unwrap();
         let host = Data::new(dir.path().join("host"));
         let stub = Stub::new(&host, "up", "Up", &dir.path().join("up"));
@@ -282,13 +301,13 @@ mod tests {
         use crate::view::{Link, set_view, views};
         set_view(&host, "view", &Link::Target(stub.folder.join("plan.md").to_string_lossy().to_string(), "plan".into()));
         set_view(&host, "view2", &Link::Target(stub.open_at.join("view/a.html").to_string_lossy().to_string(), "a".into()));
-        assert!(views(&host).iter().all(|(_, l)| *l == Link::Follow), "nothing of the project noted");
+        assert!(views(&host).iter().all(|(_, l)| *l == Link::Follow), "nothing of the Briefsafe noted");
         set_view(&host, "view", &Link::Target("/tmp/x.html".into(), "x".into()));
         assert!(views(&host).iter().any(|(_, l)| matches!(l, Link::Target(..))), "the host's own still kept");
     }
 
     #[test]
-    fn a_projects_records_cannot_give_its_tab_a_path_or_a_host_number() {
+    fn a_briefsafes_records_cannot_give_its_tab_a_path_or_a_host_number() {
         let dir = tempfile::tempdir().unwrap();
         let host = Data::new(dir.path().join("host"));
         let stub = Stub::new(&host, "up", "Up", &dir.path().join("up"));
@@ -297,7 +316,7 @@ mod tests {
         open_plain(&stub).unwrap();
         let rec = |d: &Data, file: &str, v: &str| { fs::create_dir_all(d.root.join("sessions")).unwrap(); fs::write(d.root.join("sessions").join(file), v).unwrap(); };
         rec(&host, "h1.json", r#"{"id":"h1"}"#);
-        crate::sessions::set_tab_project(&host, "t1", Some("up"));
+        crate::sessions::set_tab_briefsafe(&host, "t1", Some("up"));
         rec(&stub.root(), "z.json", r#"{"id":"../../../.bashrc","tab":"t1","lastActive":9}"#);
         rec(&stub.root(), "y.json", r#"{"id":"p9","tab":"t1","lastActive":9}"#);
         rec(&stub.root(), "h1.json", r#"{"id":"h1","tab":"t1","lastActive":9}"#);
@@ -309,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn a_host_view_list_keeps_nothing_of_a_project() {
+    fn a_host_view_list_keeps_nothing_of_a_briefsafe() {
         let dir = tempfile::tempdir().unwrap();
         let host = Data::new(dir.path().join("host"));
         let stub = Stub::new(&host, "up", "Up", &dir.path().join("up"));
@@ -324,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_cannot_take_a_host_conversations_number() {
+    fn a_briefsafe_cannot_take_a_host_conversations_number() {
         let dir = tempfile::tempdir().unwrap();
         let host = Data::new(dir.path().join("host"));
         let stub = Stub::new(&host, "up", "Up", &dir.path().join("up"));
@@ -334,18 +353,39 @@ mod tests {
         for d in [&host, &stub.root()] { fs::create_dir_all(d.root.join("sessions")).unwrap(); fs::write(d.root.join("sessions/s1.json"), r#"{"id":"s1"}"#).unwrap(); }
         fs::write(stub.root().root.join("sessions/p1.json"), r#"{"id":"p1"}"#).unwrap();
         let roots = Roots::new(host.clone());
-        assert_eq!(roots.project_of("s1"), None, "the host's own");
-        assert_eq!(roots.project_of("p1").as_deref(), Some("up"));
+        assert_eq!(roots.briefsafe_of("s1"), None, "the host's own");
+        assert_eq!(roots.briefsafe_of("p1").as_deref(), Some("up"));
         // A link named like a record is no record.
         std::os::unix::fs::symlink(host.root.join("sessions/s1.json"), stub.root().root.join("sessions/p2.json")).unwrap();
-        assert_eq!(roots.project_of("p2"), None);
+        assert_eq!(roots.briefsafe_of("p2"), None);
     }
 
     #[test]
-    fn the_kept_list_of_projects_follows_new_and_removed_stubs() {
+    fn data_from_before_the_name_briefsafe_is_moved_once() {
+        let d = Data::new(base("old"));
+        let put = |p: &str, t: &str| { let p = d.root.join(p); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(p, t).unwrap(); };
+        put("projects/up.json", r#"{"id":"up"}"#);
+        put("projects/up/project.json", r#"{"docs":[{"original":"/d/addons/project-docs/wbs/WBS.md"}]}"#);
+        put("addons/project-docs/wbs/WBS.md", "# WBS\n");
+        put("addons/installed.json", r#"["project-docs/wbs","themes/a"]"#);
+        rename_old(&d);
+        let read = |p: &str| fs::read_to_string(d.root.join(p)).unwrap_or_default();
+        assert_eq!(read("briefsafes/up.json"), r#"{"id":"up"}"#);
+        assert_eq!(read("briefsafes/up/briefsafe.json"), r#"{"docs":[{"original":"/d/addons/briefsafe-docs/wbs/WBS.md"}]}"#);
+        assert!(!d.root.join("projects").exists() && !d.root.join("briefsafes/up/project.json").exists());
+        assert_eq!((read("addons/briefsafe-docs/wbs/WBS.md").as_str(), read("addons/installed.json").as_str()), ("# WBS\n", r#"["briefsafe-docs/wbs","themes/a"]"#));
+        // Once: a later `projects/` (made by an old build) is left alone.
+        put("projects/late.json", "{}");
+        rename_old(&d);
+        assert!(d.root.join("projects/late.json").exists() && !d.root.join("briefsafes/late.json").exists());
+        let _ = fs::remove_dir_all(&d.root);
+    }
+
+    #[test]
+    fn the_kept_list_of_briefsafes_follows_new_and_removed_stubs() {
         let dir = tempfile::tempdir().unwrap();
         let host = Data::new(dir.path().join("host"));
-        fs::create_dir_all(host.root.join("projects")).unwrap();
+        fs::create_dir_all(host.root.join("briefsafes")).unwrap();
         assert!(stubs(&host).is_empty());
         write_stub(&host, &Stub::new(&host, "a", "A", &dir.path().join("a"))).unwrap();
         assert_eq!(stubs(&host).len(), 1);
@@ -356,23 +396,23 @@ mod tests {
     }
 
     #[test]
-    fn a_project_session_is_found_in_its_projects_root_and_others_in_the_hosts() {
+    fn a_briefsafe_session_is_found_in_its_briefsafes_root_and_others_in_the_hosts() {
         let b = base("find");
         let host = Data::new(b.join("host"));
         let stub = Stub::new(&host, "up", "Up", &b.join("work/up"));
         write_stub(&host, &stub).unwrap();
-        // A folder of the older kind beside the stubs is not a stub.
-        fs::create_dir_all(host.root.join("projects/old")).unwrap();
-        fs::write(host.root.join("projects/old/project.json"), "{}").unwrap();
+        // A folder beside the stubs is not a stub.
+        fs::create_dir_all(host.root.join("briefsafes/old")).unwrap();
+        fs::write(host.root.join("briefsafes/old/briefsafe.json"), "{}").unwrap();
         assert_eq!(stubs(&host), vec![stub.clone()]);
         let roots = Roots::new(host.clone());
-        assert!(roots.projects().is_empty(), "not open: its data root has no project yet");
+        assert!(roots.briefsafes().is_empty(), "not open: its data root has no Briefsafe yet");
 
         let st = stub.stored();
-        fs::create_dir_all(st.root.join("projects/up")).unwrap();
-        fs::write(st.root.join("projects/up/project.json"), "{}").unwrap();
+        fs::create_dir_all(st.root.join("briefsafes/up")).unwrap();
+        fs::write(st.root.join("briefsafes/up/briefsafe.json"), "{}").unwrap();
         write_marker(&st, "up").unwrap();
-        assert!(roots.projects().is_empty(), "closed: not seen");
+        assert!(roots.briefsafes().is_empty(), "closed: not seen");
         open_plain(&stub).unwrap();
         let pr = stub.root();
         for (d, id) in [(&host, "h1"), (&pr, "p1")] {
@@ -383,9 +423,9 @@ mod tests {
         assert_eq!(roots.of_session("p1").root, pr.root);
         assert_eq!(roots.of_session("h1").root, host.root);
         assert_eq!(roots.of_session("new").root, host.root);
-        assert_eq!((roots.project_of("p1"), roots.project_of("h1")), (Some("up".to_string()), None));
-        assert_eq!(project_root_of(&host, &b.join("work/up/src")).map(|s| s.id), Some("up".into()));
-        assert!(project_root_of(&host, &b.join("work/upper")).is_none(), "a folder that only starts with the name");
+        assert_eq!((roots.briefsafe_of("p1"), roots.briefsafe_of("h1")), (Some("up".to_string()), None));
+        assert_eq!(briefsafe_root_of(&host, &b.join("work/up/src")).map(|s| s.id), Some("up".into()));
+        assert!(briefsafe_root_of(&host, &b.join("work/upper")).is_none(), "a folder that only starts with the name");
 
         // Its sessions' transcripts are in its own Claude folder, not the person's.
         assert_eq!(pr.claude_dir(), Some(pr.root.join(CLAUDE_DIR)));
@@ -395,17 +435,17 @@ mod tests {
         assert!(crate::sessions::has_conversation(&pr, "p1"));
         assert_ne!(host.claude_dir(), pr.claude_dir());
 
-        // What a project's programs say and ask for reaches the host's readers.
-        crate::status::say(&pr, "from the project", 30);
-        assert_eq!(crate::status::current(&host).as_deref(), Some("from the project"));
+        // What a Briefsafe's programs say and ask for reaches the host's readers.
+        crate::status::say(&pr, "from the Briefsafe", 30);
+        assert_eq!(crate::status::current(&host).as_deref(), Some("from the Briefsafe"));
         crate::view::ask(&pr, &crate::view::for_session("p1"), &json!({"open": "x"})).unwrap();
         assert_eq!(crate::view::take_requests(&host, &crate::view::for_session("p1")), vec![json!({"open": "x"})]);
 
-        // Open is the host's link, not a file the project's agents can delete.
-        fs::remove_file(pr.root.join("projects/up/project.json")).unwrap();
+        // Open is the host's link, not a file the Briefsafe's agents can delete.
+        fs::remove_file(pr.root.join("briefsafes/up/briefsafe.json")).unwrap();
         assert!(stub.open());
         close_plain(&stub).unwrap();
-        assert_eq!(roots.of_session("p1").root, host.root, "a closed project's sessions are not found");
+        assert_eq!(roots.of_session("p1").root, host.root, "a closed Briefsafe's sessions are not found");
         assert!(known_session(&host, "p1").is_none(), "and nothing is written for them anywhere");
         assert!(write_atomic(&stub.open_at.join("view/x.json"), "late").is_err(), "a late write does not make the place again");
         assert!(fs::symlink_metadata(&stub.open_at).is_err());
@@ -416,7 +456,7 @@ mod tests {
         fs::create_dir_all(stub.open_at.join("x")).unwrap();
         assert!(open_plain(&stub).is_err());
         fs::remove_dir_all(&stub.open_at).unwrap();
-        // A folder that is not this project's (moved, replaced) is not opened.
+        // A folder that is not this Briefsafe's (moved, replaced) is not opened.
         fs::remove_file(st.root.join(MARKER)).unwrap();
         assert!(open_plain(&stub).is_err() && !stub.open());
         write_marker(&st, "up").unwrap();

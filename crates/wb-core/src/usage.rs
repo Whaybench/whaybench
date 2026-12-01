@@ -66,7 +66,7 @@ fn find_named(dir: &Path, suffix: &str, depth: u32) -> Option<PathBuf> {
 /// heard last: they belong to the account, and Claude Code's and Codex's are different accounts. A session not heard
 /// from yet has no context of its own.
 pub fn latest(data: &Path, sid: Option<&str>) -> Option<Value> {
-    // A project session's context is noted in its project's root.
+    // A Briefsafe session's context is noted in its Briefsafe's root.
     let own = sid.map(|s| crate::roots::for_session(&crate::paths::Data::new(data.to_path_buf()), s).root);
     let data = own.as_deref().unwrap_or(data);
     let mut all: Vec<(String, Value)> = crate::paths::list_dir(&dir(data)).into_iter().filter_map(|f| {

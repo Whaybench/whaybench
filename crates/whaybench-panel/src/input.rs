@@ -22,24 +22,24 @@ impl To {
         }
     }
 
-    fn project(&self, d: &Data) -> Option<String> {
+    fn briefsafe(&self, d: &Data) -> Option<String> {
         match self {
-            // A new conversation's record comes with its first hook: until then, the project of the tab that shows it.
-            To::Session(s) => wb_core::roots::Roots::new(d.clone()).project_of(s).or_else(|| {
+            // A new conversation's record comes with its first hook: until then, the Briefsafe of the tab that shows it.
+            To::Session(s) => wb_core::roots::Roots::new(d.clone()).briefsafe_of(s).or_else(|| {
                 let tab = sessions::open_tabs(d).into_iter().find(|t| t.session.as_ref() == Some(s))?;
-                sessions::tab_project(d, &tab.tab)
+                sessions::tab_briefsafe(d, &tab.tab)
             }),
-            To::Tab(t) => sessions::tab_project(d, t),
+            To::Tab(t) => sessions::tab_briefsafe(d, t),
         }
     }
 }
 
-/// The project a draft begun now is of ("" is the host's): the conversation's it goes to, or of the tab in front that
+/// The Briefsafe a draft begun now is of ("" is the host's): the conversation's it goes to, or of the tab in front that
 /// takes no text yet.
 fn owner_of_draft(d: &Data, to: Option<&To>) -> String {
     match to {
-        Some(to) => to.project(d),
-        None => sessions::empty_tab(d).and_then(|t| sessions::tab_project(d, &t)),
+        Some(to) => to.briefsafe(d),
+        None => sessions::empty_tab(d).and_then(|t| sessions::tab_briefsafe(d, &t)),
     }.unwrap_or_default()
 }
 
@@ -95,7 +95,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     area.set_child(Some(&scroll));
     area.add_overlay(&hint);
     win.set_child(Some(&area));
-    // The project of the conversation a draft was begun for: it goes only there, and goes when that project locks.
+    // The Briefsafe of the conversation a draft was begun for: it goes only there, and goes when that Briefsafe locks.
     let owner: Rc<RefCell<Option<String>>> = Rc::default();
     // The conversation a draft goes to (`draft_goes_to`).
     let goes: Rc<RefCell<Option<To>>> = Rc::default();
@@ -135,7 +135,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
         let keys_changed = Rc::new(Cell::new(true));
         // The conversation whose name was last asked (with when its map and record last changed), and the answer.
         let line: Rc<RefCell<(Option<(String, Vec<Option<std::time::SystemTime>>)>, Option<(String, String)>)>> = Default::default();
-        // Who it goes to and what it is called: looked at when the conversations, the tabs, the projects or the input
+        // Who it goes to and what it is called: looked at when the conversations, the tabs, the Briefsafes or the input
         // method's settings change, as the system tells; "sent" stays its moment and goes by a timer of its own.
         let d0 = d.clone();
         let k2 = keys_changed.clone();
@@ -146,7 +146,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                 let keys = wb_core::input::switch_keys();
                 *switch.borrow_mut() = if keys.is_empty() { String::new() } else { wb_core::i18n::f("input-switch", &[("keys", keys.join(" / "))]) };
             }
-            // A draft for a project that locked: nothing of it stays on screen (spec 3.22).
+            // A draft for a Briefsafe that locked: nothing of it stays on screen (spec 3.22).
             let gone = owner.borrow().as_deref().filter(|p| !p.is_empty()).is_some_and(|p| !wb_core::roots::stubs(&d).iter().any(|s| s.id == p && s.open()));
             if gone { view.buffer().set_text(""); }
             // Just sent: "sent" for its moment, and the name asked again after (the first prompt may give one).
@@ -217,8 +217,8 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
             let buffer = view.buffer();
             let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim().to_string();
             let to = target();
-            // Typed for a project's conversation, it goes to no other place's (host text may go anywhere: spec 3.22).
-            let here = to.as_ref().and_then(|t| t.project(&d)).unwrap_or_default();
+            // Typed for a Briefsafe's conversation, it goes to no other place's (host text may go anywhere: spec 3.22).
+            let here = to.as_ref().and_then(|t| t.briefsafe(&d)).unwrap_or_default();
             if owner.borrow().as_ref().is_some_and(|o| !o.is_empty() && *o != here) { status::say(&d, wb_core::i18n::t("briefsafe-draft-stays"), 8); return glib::Propagation::Stop; }
             match (route(&text, to.as_ref()), to) {
                 (Route::Typed, Some(To::Session(id))) => {
@@ -281,16 +281,16 @@ mod tests {
         assert_eq!(draft_goes_to(Some(&a), None, false), None, "the person did");
     }
     #[test]
-    fn a_draft_begun_before_a_projects_tab_takes_text_is_the_projects() {
+    fn a_draft_begun_before_a_briefsafes_tab_takes_text_is_the_briefsafes() {
         let d = Data::new(std::env::temp_dir().join(format!("whaybench-owner-{}", std::process::id())));
         sessions::write_tab(&d, "t", None, false);
-        sessions::set_tab_project(&d, "t", Some("p1"));
+        sessions::set_tab_briefsafe(&d, "t", Some("p1"));
         sessions::set_focus_empty(&d, "t", "test", false);
         assert!(To::front(&d).is_none(), "it takes no text yet");
         assert_eq!(owner_of_draft(&d, None), "p1");
         sessions::write_tab(&d, "t", Some("new"), false);
         assert_eq!(owner_of_draft(&d, Some(&To::Session("new".into()))), "p1", "a session with no record yet");
-        sessions::set_tab_project(&d, "t", None);
+        sessions::set_tab_briefsafe(&d, "t", None);
         assert_eq!(owner_of_draft(&d, None), "", "a host tab");
         let _ = std::fs::remove_dir_all(&d.root);
     }

@@ -124,13 +124,13 @@ then.
 
 ## Uninstall on Linux
 
-Log out of your Briefsafe projects first. Their folders, snapshots and keyring entries, and podman's images, stay; see
-[Remove a project](guide/briefsafe.md#remove-a-project).
+Log out of your Briefsafes first. Their folders, snapshots and keyring entries, and podman's images, stay; see
+[Remove a briefsafe](guide/briefsafe.md#remove-a-briefsafe).
 
 Close Whaybench and remove its installed files.
 
 ```sh
-rm -f ~/.local/bin/whaybench ~/.local/bin/whaybench-view ~/.local/bin/whaybench-project ~/.local/bin/whaybench-files
+rm -f ~/.local/bin/whaybench ~/.local/bin/whaybench-view ~/.local/bin/whaybench-briefsafe ~/.local/bin/whaybench-files
 rm -rf ~/.local/lib/whaybench ~/.local/lib/whaybench-versions
 ```
 
@@ -147,10 +147,10 @@ Your system packages stay installed. Your conversations and settings stay in you
 
 Choose **Settings → Apps → Whaybench → Uninstall**. This removes the setup files and the shortcuts. When asked whether
 to delete the Whaybench Linux system, choose **No** to keep it with its programs, conversations, settings and files.
-Deleting that system also deletes any work stored on its own disk, and the keyring: after that, encrypted projects on
+Deleting that system also deletes any work stored on its own disk, and the keyring: after that, encrypted Briefsafes on
 the work disk open only with their recovery keys.
 
-If setup made the work disk, `%LOCALAPPDATA%\Whaybench\work.vhdx` stays with the projects stored on it. Projects made
+If setup made the work disk, `%LOCALAPPDATA%\Whaybench\work.vhdx` stays with the Briefsafes stored on it. Briefsafes made
 while the disk was missing, or without one, are on the Linux system, so check where each one is before you delete that.
 To delete the work disk too, see [Removing everything](windows.md#removing-everything).
 

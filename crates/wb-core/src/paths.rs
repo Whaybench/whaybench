@@ -35,17 +35,17 @@ impl Data {
     pub fn instance(&self) -> PathBuf { self.cache().join("instance.json") }
     /// Requests to the running compositor (`whaybench ctl`).
     pub fn ctl(&self) -> PathBuf { self.cache().join("ctl") }
-    /// Claude Code's folder for the sessions kept here: a Briefsafe project's own (`<project root>/claude`, which its
+    /// Claude Code's folder for the sessions kept here: a Briefsafe's own (`<Briefsafe root>/claude`, which its
     /// agents get as CLAUDE_CONFIG_DIR), else the person's ($CLAUDE_CONFIG_DIR, else ~/.claude).
     pub fn claude_dir(&self) -> Option<PathBuf> {
-        if crate::roots::is_project_root(self) { return Some(self.root.join(crate::roots::CLAUDE_DIR)); }
+        if crate::roots::is_briefsafe_root(self) { return Some(self.root.join(crate::roots::CLAUDE_DIR)); }
         std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()).map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))
     }
 }
 
 /// Files under `root` whose bytes hold `needle`, links not followed: the check that a data folder holds none of a
-/// project's content (spec 3.22, the host data folder against a project's).
+/// Briefsafe's content (spec 3.22, the host data folder against a Briefsafe's).
 pub fn files_containing(root: &Path, needle: &[u8]) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
@@ -115,8 +115,8 @@ pub fn work_dir(data: &Data, home: &Path) -> PathBuf {
 /// Writes a whole file or none of it: readers poll these files, and several programs write the same ones.
 /// The temporary name has the process number, so two writers do not share it.
 pub fn write_atomic(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
-    // In a project's open place: beneath it only, never through a link the project's agents left; and a closed
-    // project's place is not made again by a late write.
+    // In a Briefsafe's open place: beneath it only, never through a link the Briefsafe's agents left; and a closed
+    // Briefsafe's place is not made again by a late write.
     if let Some((root, rel)) = crate::beneath::split(path) {
         if std::fs::symlink_metadata(&root).is_err() { return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} is closed", root.display()))); }
         return crate::beneath::write(&root, &rel, content.as_ref());
@@ -127,7 +127,7 @@ pub fn write_atomic(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<(
     std::fs::rename(tmp, path)
 }
 
-/// A text file, read the safe way when it is in a project's open place (`beneath`).
+/// A text file, read the safe way when it is in a Briefsafe's open place (`beneath`).
 pub fn read_text(path: &Path) -> std::io::Result<String> {
     match crate::beneath::split(path) {
         Some((root, rel)) => String::from_utf8(crate::beneath::read(&root, &rel, crate::beneath::READ_LIMIT)?).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
@@ -135,7 +135,7 @@ pub fn read_text(path: &Path) -> std::io::Result<String> {
     }
 }
 
-/// The paths in a folder, listed the safe way when it is in a project's open place (`beneath`); none if unreadable.
+/// The paths in a folder, listed the safe way when it is in a Briefsafe's open place (`beneath`); none if unreadable.
 pub fn list_dir(dir: &Path) -> Vec<PathBuf> {
     match crate::beneath::split(dir) {
         Some((root, rel)) => crate::beneath::list(&root, &rel).unwrap_or_default().into_iter().map(|n| dir.join(n)).collect(),
@@ -143,27 +143,27 @@ pub fn list_dir(dir: &Path) -> Vec<PathBuf> {
     }
 }
 
-/// A file opened to read; in a project's open place the safe way (a regular file, no link, no blocking).
+/// A file opened to read; in a Briefsafe's open place the safe way (a regular file, no link, no blocking).
 pub fn open_read(path: &Path) -> std::io::Result<std::fs::File> {
     match crate::beneath::split(path) { Some((root, rel)) => crate::beneath::open_file(&root, &rel), None => std::fs::File::open(path) }
 }
 
-/// Whether a regular file is there (in a project's open place: itself, not through a link).
+/// Whether a regular file is there (in a Briefsafe's open place: itself, not through a link).
 pub fn is_file(path: &Path) -> bool {
     match crate::beneath::split(path) { Some((root, rel)) => crate::beneath::meta(&root, &rel).is_ok_and(|m| m.is_file()), None => path.is_file() }
 }
 
-/// Whether anything is there (in a project's open place: not through a link on the way).
+/// Whether anything is there (in a Briefsafe's open place: not through a link on the way).
 pub fn exists(path: &Path) -> bool {
     match crate::beneath::split(path) { Some((root, rel)) => crate::beneath::meta(&root, &rel).is_ok(), None => path.exists() }
 }
 
-/// What is at a path (in a project's open place: itself, not through a link).
+/// What is at a path (in a Briefsafe's open place: itself, not through a link).
 pub fn meta(path: &Path) -> std::io::Result<std::fs::Metadata> {
     match crate::beneath::split(path) { Some((root, rel)) => crate::beneath::meta(&root, &rel), None => std::fs::metadata(path) }
 }
 
-/// A file a project's agents may have written, in its data or its folder (`.claude/settings.json`, a file a view
+/// A file a Briefsafe's agents may have written, in its data or its folder (`.claude/settings.json`, a file a view
 /// shows): read only if it is a regular file, without blocking on a pipe, up to `max` bytes (cut there).
 pub fn read_untrusted(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     use std::{io::Read, os::unix::fs::OpenOptionsExt};
@@ -177,7 +177,7 @@ pub fn read_untrusted(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Renames (in a project's open place: both beneath the same root, the entry itself moved, nothing followed).
+/// Renames (in a Briefsafe's open place: both beneath the same root, the entry itself moved, nothing followed).
 pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     match (crate::beneath::split(from), crate::beneath::split(to)) {
         (Some((r, f)), Some((r2, t))) if r == r2 => crate::beneath::rename(&r, &f, &t),
@@ -186,12 +186,12 @@ pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Removes a file (in a project's open place: the entry itself, never what a link points to).
+/// Removes a file (in a Briefsafe's open place: the entry itself, never what a link points to).
 pub fn remove_file(path: &Path) -> std::io::Result<()> {
     match crate::beneath::split(path) { Some((root, rel)) => crate::beneath::remove(&root, &rel), None => std::fs::remove_file(path) }
 }
 
-/// Makes a folder and those above it (in a project's open place: none through a link).
+/// Makes a folder and those above it (in a Briefsafe's open place: none through a link).
 pub fn create_dir_all(path: &Path) -> std::io::Result<()> {
     match crate::beneath::split(path) { Some((root, rel)) => crate::beneath::mkdir(&root, &rel), None => std::fs::create_dir_all(path) }
 }
@@ -214,7 +214,7 @@ pub fn read_tail(path: &Path, max: u64) -> std::io::Result<String> {
 /// Missing or empty is the default.
 pub fn read_kept<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
     // Bytes, not text: a file that is not UTF-8 is unreadable too and is set aside, not taken for a missing one.
-    // In a project's open place: beneath it, never through a link (and nothing there is set aside or renamed).
+    // In a Briefsafe's open place: beneath it, never through a link (and nothing there is set aside or renamed).
     if let Some((root, rel)) = crate::beneath::split(path) {
         return crate::beneath::read(&root, &rel, crate::beneath::READ_LIMIT).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     }
@@ -366,18 +366,18 @@ mod content_tests {
     use super::*;
 
     #[test]
-    fn a_project_marker_is_found_in_its_own_root_and_not_in_the_host_one() {
+    fn a_briefsafe_marker_is_found_in_its_own_root_and_not_in_the_host_one() {
         let base = std::env::temp_dir().join(format!("wb-roots-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        let (host, project) = (Data::new(base.join("host")), Data::new(base.join("project")));
+        let (host, briefsafe) = (Data::new(base.join("host")), Data::new(base.join("briefsafe")));
         std::fs::create_dir_all(host.root.join("sessions")).unwrap();
-        std::fs::create_dir_all(project.root.join("answer-log")).unwrap();
+        std::fs::create_dir_all(briefsafe.root.join("answer-log")).unwrap();
         std::fs::write(host.root.join("sessions/a.json"), "{\"cwd\":\"/w\"}").unwrap();
-        std::fs::write(project.root.join("answer-log/b.jsonl"), "secret-7f3a in an answer").unwrap();
-        // A link from the host root into the project is not followed: its target is not host content.
-        std::os::unix::fs::symlink(project.root.join("answer-log"), host.root.join("link")).unwrap();
+        std::fs::write(briefsafe.root.join("answer-log/b.jsonl"), "secret-7f3a in an answer").unwrap();
+        // A link from the host root into the Briefsafe is not followed: its target is not host content.
+        std::os::unix::fs::symlink(briefsafe.root.join("answer-log"), host.root.join("link")).unwrap();
         assert!(files_containing(&host.root, b"secret-7f3a").is_empty());
-        assert_eq!(files_containing(&project.root, b"secret-7f3a"), vec![project.root.join("answer-log/b.jsonl")]);
+        assert_eq!(files_containing(&briefsafe.root, b"secret-7f3a"), vec![briefsafe.root.join("answer-log/b.jsonl")]);
         assert!(files_containing(&host.root, b"").is_empty());
         std::fs::remove_dir_all(&base).unwrap();
     }

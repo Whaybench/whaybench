@@ -62,9 +62,9 @@ Right-click a node for the rest:
 
 | Action | What it does |
 |---|---|
-| **Open in new panel** | Shows the node and what is below it in a panel of its own. Not for a Briefsafe project's map |
+| **Open in new panel** | Shows the node and what is below it in a panel of its own. Not for a Briefsafe's map |
 | **Mark important** / **Remove mark** | Puts `!` beside the node, or takes it off. Only you can set it |
-| **Reflect in project** | Asks an agent to write the branch into a [project](projects.md) |
+| **Reflect in Briefsafe** | Asks an agent to write the branch into a [Briefsafe](working-in-a-briefsafe.md) |
 | **Delete → Delete node** | Hides the node only; what is below it takes its place |
 | **Delete → Delete branch** | Hides the node and everything below it |
 
@@ -134,12 +134,12 @@ add-ons](agents-and-add-ons.md#install-an-add-on).
 ## Use the memory across sessions
 
 Whaybench keeps the nodes of your ordinary sessions in one memory, so a session knows what others decided. Each
-Briefsafe project has a memory of its own. Each node has a number there, such as `#12`, and an agent can give nodes
+Briefsafe has a memory of its own. Each node has a number there, such as `#12`, and an agent can give nodes
 about the same issue the same number. Ask an agent for a node's number. When several sessions share a node, a change to
 it appears on each map.
 
 With the agent's hooks active, a session that starts or resumes gets a summary of up to 100 nodes. A Briefsafe
-conversation gets only its project's. Its own open nodes come first, followed by related and recent nodes from other
+conversation gets only its Briefsafe's. Its own open nodes come first, followed by related and recent nodes from other
 sessions. A decision can include a short reason. On later prompts, the agent gets relevant changes you or other sessions
 make since it last sees the memory.
 
@@ -190,7 +190,7 @@ nodes that have been in **Deleted** for more than 180 days when it starts.
 
 **History** shows node changes, newest first. To put an existing node on a session’s map, select the session, then
 right-click the node in **History** and choose **Restore**. The status line reports if the node is already on that map.
-**Due**, **Focus** and **History** cover ordinary conversations, not those of Briefsafe projects.
+**Due**, **Focus** and **History** cover ordinary conversations, not those of Briefsafes.
 
 At the bottom, **Context** shows the session’s context use. **5h** and **7d** show plan use and reset times when
 available. The footer disappears when there are no numbers to show.

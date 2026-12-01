@@ -1,12 +1,12 @@
-//! The project panel's pages as HTML: a document, the project map, recent changes and one change.
+//! The Briefsafe panel's pages as HTML: a document, the Briefsafe map, recent changes and one change.
 use super::*;
 
 pub(super) fn e(t: &str) -> String { t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\'', "&#39;") }
 pub(super) fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(Value::as_str).unwrap_or("") }
 pub(super) fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] { v.get(k).and_then(Value::as_array).map_or(&[], Vec::as_slice) }
 thread_local! {
-    /// The project the page being drawn is of: every link on it names it, and a press on a page left from another
-    /// project does nothing.
+    /// The Briefsafe the page being drawn is of: every link on it names it, and a press on a page left from another
+    /// Briefsafe does nothing.
     pub(super) static PAGE_OF: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 /// A link handled by the panel. Its parts travel escaped, so a section name cannot break it.
@@ -39,12 +39,12 @@ fn scope_name(v: &str) -> &str {
 
 fn is_open(st: &str) -> bool { matches!(st, "idea" | "decided" | "doing" | "unverified") }
 thread_local! {
-    /// The page drawn now is a Briefsafe project's: its own HTML is shown as text and its links lead nowhere.
-    static PROJECT_PAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The page drawn now is a Briefsafe's: its own HTML is shown as text and its links lead nowhere.
+    static BRIEFSAFE_PAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 fn render(text: &str) -> String {
-    if PROJECT_PAGE.with(|c| c.get()) {
-        // A project's text is its agents' to write: no markup of its own, links only to web pages, no images fetched.
+    if BRIEFSAFE_PAGE.with(|c| c.get()) {
+        // A Briefsafe's text is its agents' to write: no markup of its own, links only to web pages, no images fetched.
         return crate::web::markdown(text, crate::web::RawHtml::Untrusted);
     }
     crate::web::markdown(text, crate::web::RawHtml::Kept)
@@ -59,9 +59,9 @@ impl Hidden {
 }
 
 /// One document, with its table of contents and request links.
-fn doc_page(st: &Store, pid: &str, d: &Value, anchors: &mut HashMap<String, HashMap<String, String>>) -> String {
+fn doc_page(st: &Store, bid: &str, d: &Value, anchors: &mut HashMap<String, HashMap<String, String>>) -> String {
     let did = s(d, "id");
-    let text = st.document(pid, did);
+    let text = st.document(bid, did);
     let heads = md::headings(&text);
     let lines: Vec<&str> = text.split('\n').collect();
     let at_head: HashMap<usize, (usize, String)> = heads.iter().map(|h| (h.0, (h.1, h.2.clone()))).collect();
@@ -76,7 +76,7 @@ fn doc_page(st: &Store, pid: &str, d: &Value, anchors: &mut HashMap<String, Hash
             if *level > 1 { toc.push(format!("{}<a href='#{anchor}'>{}</a>", "&nbsp;".repeat(4 * (level - 2)), e(title))); }
             let ask = if *level > 1 { format!(" <small>{}</small>", link("req", &format!("{did}:{n}"), wb_core::i18n::t("request-change"))) } else { String::new() };
             // The panel's own markup goes in after the Markdown is drawn: in the text it would be the document's (and
-            // shown as text for a Briefsafe project). A marker of characters no Markdown makes stands for it.
+            // shown as text for a Briefsafe). A marker of characters no Markdown makes stands for it.
             mine_marks.push((format!("\u{E000}{n}\u{E000}"), format!("<a id='{anchor}'></a>"), format!("\u{E001}{n}\u{E001}"), ask));
             out.push(format!("{} \u{E000}{n}\u{E000} {} \u{E001}{n}\u{E001}", "#".repeat(*level), title));
             continue;
@@ -98,10 +98,10 @@ fn doc_page(st: &Store, pid: &str, d: &Value, anchors: &mut HashMap<String, Hash
     format!("{head}<div id='body'></div>{body}")
 }
 
-fn map_page(st: &Store, pid: &str) -> String {
-    let m = st.project_map(pid);
+fn map_page(st: &Store, bid: &str) -> String {
+    let m = st.briefsafe_map(bid);
     let items = list(&m, "items");
-    if items.is_empty() { return wb_core::i18n::t("no-project-map-to-add-conversation").into(); }
+    if items.is_empty() { return wb_core::i18n::t("no-briefsafe-map-to-add-conversation").into(); }
     let mut kids: HashMap<&str, Vec<&Value>> = HashMap::new();
     for i in items { kids.entry(s(i, "parent")).or_default().push(i); }
     let row = |i: &Value, depth: usize| {
@@ -154,12 +154,12 @@ fn folder_size(dir: &Path) -> (usize, u64) {
     (n, size)
 }
 
-fn recent_page(st: &Store, pid: &str, range: Option<i64>) -> String {
+fn recent_page(st: &Store, bid: &str, range: Option<i64>) -> String {
     let choices: Vec<String> = [(Some(1), wb_core::i18n::t("today")), (Some(7), wb_core::i18n::t("n7-days")), (Some(30), wb_core::i18n::t("n30-days")), (None, wb_core::i18n::t("all"))].into_iter()
         .map(|(d, label)| if range == d { format!("<b>{label}</b>") } else { link("range", &d.unwrap_or(0).to_string(), label) }).collect();
-    let (kept, size) = folder_size(&st.pdir(pid).join("events"));
+    let (kept, size) = folder_size(&st.bdir(bid).join("events"));
     let mut out = vec![wb_core::i18n::f("period-records-mb-document-copies-days", &[("a1", (choices.join(" · ")).to_string()), ("kept", (kept).to_string()), ("a2", format!("{:.1}", size as f64 / 1_048_576.0)), ("a3", (history::FULL_DAYS).to_string()), ("a4", (history::META_DAYS).to_string()), ("a5", (history::MAX_MB).to_string())])];
-    let changes = st.recent(pid, range);
+    let changes = st.recent(bid, range);
     if changes.is_empty() { out.push(wb_core::i18n::t("no-changes").into()); }
     for c in changes {
         let paths: Vec<String> = list(&c, "paths").iter().filter_map(Value::as_str).filter(|p| !p.is_empty()).map(String::from).collect();
@@ -180,12 +180,12 @@ fn recent_page(st: &Store, pid: &str, range: Option<i64>) -> String {
 }
 
 /// A recorded change to a document, section by section, or to the map, item by item.
-fn change_page(st: &Store, pid: &str, target: &str, event: &str) -> String {
-    let ev = st.events(pid).into_iter().find(|x| s(x, "id") == event).unwrap_or_default();
+fn change_page(st: &Store, bid: &str, target: &str, event: &str) -> String {
+    let ev = st.events(bid).into_iter().find(|x| s(x, "id") == event).unwrap_or_default();
     let back = format!("<p>{}</p>", link("close", "", wb_core::i18n::t("list")));
     let head = wb_core::i18n::f("change-3", &[("back", (back).to_string()), ("a1", (when(at(&ev, "at"))).to_string()), ("a2", (e(event)).to_string())]);
     if target == MAP {
-        let it = st.item_change_detail(pid, event).unwrap_or_else(|| json!({"changes": [], "what": ""}));
+        let it = st.item_change_detail(bid, event).unwrap_or_else(|| json!({"changes": [], "what": ""}));
         let mut out = vec![format!("{head}<p><b>{}</b></p>", e(s(&it, "what")))];
         let name = |k: &str| -> String { match k { "text" => wb_core::i18n::t("content"), "title" => wb_core::i18n::t("title-2"), "stage" => wb_core::i18n::t("stage"), "include" => wb_core::i18n::t("scope-3"), "reason" => wb_core::i18n::t("reason"), "note" => wb_core::i18n::t("description"), "area" => wb_core::i18n::t("area"), "parent" => wb_core::i18n::t("parent-item"), "status" => wb_core::i18n::t("status"), "goal" => wb_core::i18n::t("goal"), "steps" => wb_core::i18n::t("steps"), "items" => wb_core::i18n::t("map-items"), "size" => wb_core::i18n::t("size"), "origin" => wb_core::i18n::t("source-nodes-2"), "order" => wb_core::i18n::t("order"), o => o }.to_string() };
         let val = |k: &str, v: Option<&Value>| -> String {
@@ -215,7 +215,7 @@ fn change_page(st: &Store, pid: &str, target: &str, event: &str) -> String {
     let doc = target;
     let what = list(&ev, "docs").iter().find(|d| s(d, "doc") == doc).map(|d| s(d, "what")).unwrap_or("");
     let mut out = vec![format!("{head}<p><b>{}</b></p>", e(what))];
-    let Some(detail) = st.change_detail(pid, event, doc) else { out.push(wb_core::i18n::t("no-copy-past-retention").into()); return out.concat(); };
+    let Some(detail) = st.change_detail(bid, event, doc) else { out.push(wb_core::i18n::t("no-copy-past-retention").into()); return out.concat(); };
     let side = |t: &str, none: &str| if t.is_empty() { format!("<p class='m'>{none}</p>") } else { render(t) };
     for d in detail {
         let scope = format!("{doc}:{event}:{}", s(&d, "path"));
@@ -233,15 +233,15 @@ pub(super) fn style(d: &Data) -> String {
 }
 
 pub(super) fn page_for(p: &mut P) -> String {
-    PROJECT_PAGE.with(|c| c.set(p.bs.is_some()));
+    BRIEFSAFE_PAGE.with(|c| c.set(p.bs.is_some()));
     PAGE_OF.with(|k| *k.borrow_mut() = shown_key(p));
-    let Some(pid) = p.pid.clone() else { return String::new() };
-    if let Some((target, event)) = &p.over { return change_page(&p.st, &pid, target, event); }
-    if p.tab == RECENT { return recent_page(&p.st, &pid, p.range); }
+    let Some(bid) = p.bid.clone() else { return String::new() };
+    if let Some((target, event)) = &p.over { return change_page(&p.st, &bid, target, event); }
+    if p.tab == RECENT { return recent_page(&p.st, &bid, p.range); }
     if p.tab == SESSIONS && p.bs.is_some() { return String::new(); }
-    let project = p.st.get_project(&pid).unwrap_or_default();
-    match list(&project, "docs").iter().find(|d| s(d, "id") == p.tab).cloned() {
-        Some(d) => { let st = p.st.clone(); doc_page(&st, &pid, &d, &mut p.anchors) }
-        None => { p.tab = MAP.to_string(); map_page(&p.st, &pid) }
+    let briefsafe = p.st.get_briefsafe(&bid).unwrap_or_default();
+    match list(&briefsafe, "docs").iter().find(|d| s(d, "id") == p.tab).cloned() {
+        Some(d) => { let st = p.st.clone(); doc_page(&st, &bid, &d, &mut p.anchors) }
+        None => { p.tab = MAP.to_string(); map_page(&p.st, &bid) }
     }
 }

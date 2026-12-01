@@ -13,7 +13,7 @@ pub const META_DAYS: i64 = 365;
 pub const MAX_MB: u64 = 50;
 const SKIP: [&str; 3] = ["at", "by", "updatedAt"];
 
-pub fn target_name(_: &str) -> &'static str { wb_core::i18n::t("project-map") }
+pub fn target_name(_: &str) -> &'static str { wb_core::i18n::t("briefsafe-map") }
 
 fn has_copy(ev: &Value) -> bool {
     arr(ev, "docs").iter().any(|d| d.get("text").is_some())
@@ -54,55 +54,55 @@ pub fn diff_objs(kind: &str, old: &Map<String, Value>, new: &Map<String, Value>)
 }
 
 impl Store {
-    fn event_files(&self, pid: &str) -> Vec<PathBuf> {
-        let mut f: Vec<PathBuf> = wb_core::paths::list_dir(&self.pdir(pid).join("events")).into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    fn event_files(&self, bid: &str) -> Vec<PathBuf> {
+        let mut f: Vec<PathBuf> = wb_core::paths::list_dir(&self.bdir(bid).join("events")).into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
         f.sort();
         f
     }
 
     /// The time of a new record: now, but always after the last one, so records made in the same millisecond keep their order.
-    pub fn next_at(&self, pid: &str) -> i64 {
-        let last = self.event_files(pid).last().and_then(|f| f.file_name()?.to_str()?.split('-').next()?.parse::<i64>().ok()).unwrap_or(0);
+    pub fn next_at(&self, bid: &str) -> i64 {
+        let last = self.event_files(bid).last().and_then(|f| f.file_name()?.to_str()?.split('-').next()?.parse::<i64>().ok()).unwrap_or(0);
         now_ms().max(last + 1)
     }
 
-    pub fn events(&self, pid: &str) -> Vec<Value> {
-        let mut out: Vec<Value> = self.event_files(pid).iter().filter_map(|f| read(f)).collect();
+    pub fn events(&self, bid: &str) -> Vec<Value> {
+        let mut out: Vec<Value> = self.event_files(bid).iter().filter_map(|f| read(f)).collect();
         out.sort_by_key(|e| e.get("at").and_then(Value::as_i64).unwrap_or(0));
         out
     }
 
-    pub fn event_path(&self, pid: &str, at: i64, session: &str, id: &str) -> PathBuf {
+    pub fn event_path(&self, bid: &str, at: i64, session: &str, id: &str) -> PathBuf {
         let who: String = if session.is_empty() { "user".into() } else { session.chars().take(8).collect() };
-        self.pdir(pid).join("events").join(format!("{at}-{who}-{id}.json"))
+        self.bdir(bid).join("events").join(format!("{at}-{who}-{id}.json"))
     }
 
-    pub fn prune(&self, pid: &str) { self.prune_with(pid, FULL_DAYS, META_DAYS, MAX_MB * 1024 * 1024); }
+    pub fn prune(&self, bid: &str) { self.prune_with(bid, FULL_DAYS, META_DAYS, MAX_MB * 1024 * 1024); }
 
-    pub fn prune_with(&self, pid: &str, full_days: i64, meta_days: i64, cap: u64) {
+    pub fn prune_with(&self, bid: &str, full_days: i64, meta_days: i64, cap: u64) {
         let (now, day) = (now_ms(), 86_400_000);
-        for f in self.event_files(pid) {
+        for f in self.event_files(bid) {
             let Some(mut ev) = read(&f) else { continue };
             let age = now - ev.get("at").and_then(Value::as_i64).unwrap_or(now);
             if age > meta_days * day { let _ = fs::remove_file(&f); }
             else if age > full_days * day && has_copy(&ev) { strip(&mut ev); let _ = write_json(&f, &ev); }
         }
         let size = |files: &[PathBuf]| files.iter().filter_map(|f| wb_core::paths::meta(f).ok()).map(|m| m.len()).sum::<u64>();
-        let files = self.event_files(pid);
+        let files = self.event_files(bid);
         for f in &files {
             if size(&files) <= cap { break; }
             if let Some(mut ev) = read(f).filter(has_copy) { strip(&mut ev); let _ = write_json(f, &ev); }
         }
         for f in &files {
-            if size(&self.event_files(pid)) <= cap { break; }
+            if size(&self.event_files(bid)) <= cap { break; }
             let _ = fs::remove_file(f);
         }
     }
 
     /// One record per write to the map: every item that changed with before and after.
-    pub fn log_items(&self, pid: &str, target: &str, changes: Vec<Value>, session: &str, note: &str) -> Res<Option<Value>> {
+    pub fn log_items(&self, bid: &str, target: &str, changes: Vec<Value>, session: &str, note: &str) -> Res<Option<Value>> {
         if changes.is_empty() { return Ok(None); }
-        let at = self.next_at(pid);
+        let at = self.next_at(bid);
         let mut counts: Vec<(String, usize)> = Vec::new();
         for c in &changes {
             let op = s(c, "op").to_string();
@@ -114,27 +114,27 @@ impl Store {
         };
         let id = new_id(10);
         let ev = json!({"id": id, "at": at, "session": session, "source": {}, "note": note, "docs": [], "items": {"target": target, "what": what, "changes": changes}});
-        write_json(&self.event_path(pid, at, session, &id), &ev)?;
-        self.prune(pid);
+        write_json(&self.event_path(bid, at, session, &id), &ev)?;
+        self.prune(bid);
         Ok(Some(ev))
     }
 
-    pub fn item_change_detail(&self, pid: &str, event: &str) -> Option<Value> {
-        self.events(pid).into_iter().find(|e| s(e, "id") == event)?.get("items").cloned()
+    pub fn item_change_detail(&self, bid: &str, event: &str) -> Option<Value> {
+        self.events(bid).into_iter().find(|e| s(e, "id") == event)?.get("items").cloned()
     }
 
     /// Every recorded change, newest first, by place, within `days` (None = all kept), at most 500 records.
-    pub fn recent(&self, pid: &str, days: Option<i64>) -> Vec<Value> {
-        let Some(p) = self.get_project(pid) else { return Vec::new() };
+    pub fn recent(&self, bid: &str, days: Option<i64>) -> Vec<Value> {
+        let Some(p) = self.get_briefsafe(bid) else { return Vec::new() };
         let names: Map<String, Value> = arr(&p, "docs").iter().map(|d| (s(d, "id").to_string(), json!(if s(d, "name").is_empty() { s(d, "id") } else { s(d, "name") }))).collect();
         let since = days.map(|d| now_ms() - d * 86_400_000).unwrap_or(0);
-        let evs: Vec<Value> = self.events(pid).into_iter().filter(|e| e.get("at").and_then(Value::as_i64).unwrap_or(0) >= since).collect();
+        let evs: Vec<Value> = self.events(bid).into_iter().filter(|e| e.get("at").and_then(Value::as_i64).unwrap_or(0) >= since).collect();
         let skip = evs.len().saturating_sub(500);
         let mut out = Vec::new();
         for ev in evs.iter().skip(skip).rev() {
             if let Some(it) = ev.get("items").filter(|i| i.is_object()) {
                 let target = s(it, "target");
-                let areas: Map<String, Value> = if target == "map" { arr(&self.project_map(pid), "areas").iter().map(|a| (s(a, "id").to_string(), json!(s(a, "title")))).collect() } else { Map::new() };
+                let areas: Map<String, Value> = if target == "map" { arr(&self.briefsafe_map(bid), "areas").iter().map(|a| (s(a, "id").to_string(), json!(s(a, "title")))).collect() } else { Map::new() };
                 let mut paths = Vec::new();
                 for c in arr(it, "changes").iter().take(40) {
                     let x = c.get("after").filter(|v| v.is_object()).or(c.get("before")).cloned().unwrap_or(Value::Null);
@@ -161,7 +161,7 @@ mod tests {
     fn old_records_lose_copies_then_go() {
         let st = crate::scratch("prune");
         let day = 86_400_000;
-        let dir = st.pdir("p").join("events");
+        let dir = st.bdir("p").join("events");
         fs::create_dir_all(&dir).unwrap();
         let now = now_ms();
         write_json(&dir.join("1.json"), &event(now - 400 * day)).unwrap();
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn over_the_size_limit_the_oldest_go_first() {
         let st = crate::scratch("cap");
-        let dir = st.pdir("p").join("events");
+        let dir = st.bdir("p").join("events");
         fs::create_dir_all(&dir).unwrap();
         let now = now_ms();
         let big = "é".repeat(2000);

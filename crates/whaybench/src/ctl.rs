@@ -41,11 +41,11 @@ pub struct Shot {
     pub out: PathBuf,
     pub panel: Option<usize>,
     pub app: Option<String>,
-    /// A project's: `out` is in its data, written beneath this root, following no link its agents left.
+    /// A Briefsafe's: `out` is in its data, written beneath this root, following no link its agents left.
     pub root: Option<PathBuf>,
 }
 
-/// The plain name of the picture a project asked for.
+/// The plain name of the picture a Briefsafe asked for.
 fn shot_name(out: &Path) -> Option<String> {
     let n = out.file_name()?.to_str()?;
     (n.starts_with("view-shot-") && n.ends_with(".png") && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')).then(|| n.to_string())
@@ -164,8 +164,8 @@ fn deliver(data: &Data, id: &str, text: &str, from: Option<&str>, asked: bool, l
 /// request names is the agent's own word; the text is marked as from another conversation whatever it names.
 fn deliver_asked(data: &Data) {
     deliver_asked_in(data, data, None);
-    // A project's agents ask in their own root, and only for the project's own conversations (spec 3.22).
-    for (pid, root) in wb_core::roots::Roots::new(data.clone()).projects() { deliver_asked_in(data, &root, Some(&pid)); }
+    // A Briefsafe's agents ask in their own root, and only for the Briefsafe's own conversations (spec 3.22).
+    for (bid, root) in wb_core::roots::Roots::new(data.clone()).briefsafes() { deliver_asked_in(data, &root, Some(&bid)); }
 }
 
 /// The longest request file taken, in bytes.
@@ -173,7 +173,7 @@ const ASK_MAX: u64 = 64 * 1024;
 
 /// The request files waiting in a folder, oldest first, each taken (removed) as it is read. Only plain files, small,
 /// a few each tick: the folder is an agent's to write, and a pipe named like a request would block this loop (the
-/// whole window). In a project's open place nothing is reached through a link (`beneath`).
+/// whole window). In a Briefsafe's open place nothing is reached through a link (`beneath`).
 fn take_files(dir: &std::path::Path) -> Vec<Vec<u8>> {
     const MAX: u64 = ASK_MAX;
     let mut names: Vec<std::path::PathBuf> = wb_core::paths::list_dir(dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
@@ -191,7 +191,7 @@ fn take_files(dir: &std::path::Path) -> Vec<Vec<u8>> {
     }).collect()
 }
 
-fn deliver_asked_in(data: &Data, root: &Data, project: Option<&str>) {
+fn deliver_asked_in(data: &Data, root: &Data, briefsafe: Option<&str>) {
     for bytes in take_files(&ask_dir(root)) {
         let Some(v) = serde_json::from_slice::<serde_json::Value>(&bytes).ok() else { continue };
         let (to, text) = (v["to"].as_str().unwrap_or(""), v["text"].as_str().unwrap_or(""));
@@ -203,20 +203,20 @@ fn deliver_asked_in(data: &Data, root: &Data, project: Option<&str>) {
         let asker = v["asker"].as_str().or(v["from"].as_str()).unwrap_or("");
         // Told to the asker's `session wait`, for a conversation of the root it was asked in.
         let refused = || if wb_core::roots::known_session(data, to).is_some_and(|k| k.root == root.root) { sessions::asked::note(data, to, asker, left, sessions::asked::Became::Refused) };
-        if let Some(pid) = project {
-            // Where it would land in the end (after moves), and where it is asked from, must both be this project's own;
-            // the sender is the project, not what the request says; no control bytes reach a terminal.
+        if let Some(bid) = briefsafe {
+            // Where it would land in the end (after moves), and where it is asked from, must both be this Briefsafe's own;
+            // the sender is the Briefsafe, not what the request says; no control bytes reach a terminal.
             let mine = |s: &str| wb_core::roots::known_session(data, s).is_some_and(|k| k.root == root.root);
             let landing = sessions::current_id(data, to);
             let clean = !text.chars().any(|c| c.is_control() && c != '\n' && c != '\t');
             if !mine(to) || !mine(&landing) || !clean {
-                record::warn("request", "agent's request not delivered", "a project's agent may type only plain text in its own project's conversations", &[("session", if wb_core::map::safe_id(to).is_ok() { to.to_string() } else { "?".into() }), ("project", pid.to_string())]);
+                record::warn("request", "agent's request not delivered", "a Briefsafe's agent may type only plain text in its own Briefsafe's conversations", &[("session", if wb_core::map::safe_id(to).is_ok() { to.to_string() } else { "?".into() }), ("briefsafe", bid.to_string())]);
                 refused();
                 continue;
             }
-            // A tab of this project may be named (its conversation is said, and the person taken back to it); else the project.
-            if sessions::tab_project(data, &from).as_deref() != Some(pid) {
-                from = wb_core::roots::stubs(data).into_iter().find(|s| s.id == pid).map_or_else(|| pid.to_string(), |s| format!("project {}", s.name));
+            // A tab of this Briefsafe may be named (its conversation is said, and the person taken back to it); else the Briefsafe.
+            if sessions::tab_briefsafe(data, &from).as_deref() != Some(bid) {
+                from = wb_core::roots::stubs(data).into_iter().find(|s| s.id == bid).map_or_else(|| bid.to_string(), |s| format!("Briefsafe {}", s.name));
             }
         }
         let from = from.as_str();
@@ -224,10 +224,10 @@ fn deliver_asked_in(data: &Data, root: &Data, project: Option<&str>) {
             Ok(()) => {
                 record::decide("request", "asked by an agent", "a sandboxed agent's request, checked here", &[("session", to.to_string()), ("from", from.to_string())]);
             }
-            // A project's request: a fixed reason (the error may quote its text).
+            // A Briefsafe's request: a fixed reason (the error may quote its text).
             Err(Refused::Rule(e) | Refused::Write(e)) => {
                 refused();
-                record::warn("request", "agent's request not delivered", if project.is_some() { "refused for a project's request" } else { &e }, &[("session", to.to_string()), ("from", from.to_string())]);
+                record::warn("request", "agent's request not delivered", if briefsafe.is_some() { "refused for a Briefsafe's request" } else { &e }, &[("session", to.to_string()), ("from", from.to_string())]);
             }
         }
     }
@@ -266,62 +266,62 @@ pub fn return_file(data: &Data) -> std::path::PathBuf { data.cache().join("focus
 /// `whaybench ctl session ...`: decided here, not in the compositor, because asking Claude Code what runs
 /// can take seconds and the window must not wait.
 fn session_command(data: &Data, words: &[String]) -> Result<(), String> {
-    // In a Briefsafe project's container its data folder is the project's: `type` and `wait` work there through the
-    // project's own folder (the host delivers what it leaves in ask/); the rest needs the host's Whaybench.
-    let in_project = wb_core::roots::is_project_root(data);
+    // In a Briefsafe's container its data folder is the Briefsafe's: `type` and `wait` work there through the
+    // Briefsafe's own folder (the host delivers what it leaves in ask/); the rest needs the host's Whaybench.
+    let in_briefsafe = wb_core::roots::is_briefsafe_root(data);
     let here = matches!(words.first().map(String::as_str), Some("type" | "wait"));
-    if in_project && words.first().map(String::as_str) == Some("list") {
+    if in_briefsafe && words.first().map(String::as_str) == Some("list") {
         for r in sessions::all(data).iter().filter(|r| r["movedTo"].as_str().unwrap_or("").is_empty()) {
             let id = r["id"].as_str().unwrap_or("");
             println!("{id} · {} · {} · {}", wb_core::agents::name_of(&data.root, r["agent"].as_str()), if sessions::alive(data, id) { "running" } else { "not running" }, sessions::session_name(data, id).lines().next().unwrap_or_default());
         }
         return Ok(());
     }
-    if in_project && !here {
-        return Err("in a Briefsafe project only these work: `whaybench ctl session list` (the project's conversations), `session type ID \"TEXT\"`, `session wait ID [SECONDS]`".into());
+    if in_briefsafe && !here {
+        return Err("in a Briefsafe only these work: `whaybench ctl session list` (the Briefsafe's conversations), `session type ID \"TEXT\"`, `session wait ID [SECONDS]`".into());
     }
     // An agent in a sandbox with a /proc of its own (Codex on Linux) cannot see Whaybench run: `type` and `wait` work
-    // there through ask/ and the files, as in a project.
-    if !in_project && !running(data) && !(here && sandboxed(data)) { return Err(format!("not running with data directory {}", data.root.display())); }
+    // there through ask/ and the files, as in a Briefsafe.
+    if !in_briefsafe && !running(data) && !(here && sandboxed(data)) { return Err(format!("not running with data directory {}", data.root.display())); }
     match words.first().map(String::as_str) {
         Some("new") => {
-            // `--project ID`: a new conversation in that Briefsafe project (it must be open; the tab refuses otherwise).
+            // `--briefsafe ID`: a new conversation in that Briefsafe (it must be open; the tab refuses otherwise).
             let mut words = words.to_vec();
-            let project = match words.iter().position(|w| w == "--project") {
-                Some(i) => { let v = words.get(i + 1).cloned().ok_or("session new --project needs a project")?; words.drain(i..i + 2); Some(v) }
+            let briefsafe = match words.iter().position(|w| w == "--briefsafe") {
+                Some(i) => { let v = words.get(i + 1).cloned().ok_or("session new --briefsafe needs a Briefsafe")?; words.drain(i..i + 2); Some(v) }
                 None => None,
             };
-            if let Some(p) = &project && !wb_core::roots::stubs(data).iter().any(|s| &s.id == p && s.open()) { return Err(wb_core::i18n::t("briefsafe-project-closed").into()); }
+            if let Some(p) = &briefsafe && !wb_core::roots::stubs(data).iter().any(|s| &s.id == p && s.open()) { return Err(wb_core::i18n::t("briefsafe-closed").into()); }
             let (agent, map_from) = match &words[1..] {
                 [flag, id, rest @ ..] if flag == "--agent" => (Some(id.clone()), rest.first().cloned()),
                 rest => (None, rest.first().cloned()),
             };
-            // A project's map (its session's, or a file in its data) starts a conversation in that project only, a host
-            // map a host one or a project's (host -> project is allowed; spec 3.22).
-            let map_project = map_from.as_deref().and_then(|m| if m.starts_with('/') {
+            // A Briefsafe's map (its session's, or a file in its data) starts a conversation in that Briefsafe only, a host
+            // map a host one or a Briefsafe's (host -> Briefsafe is allowed; spec 3.22).
+            let map_briefsafe = map_from.as_deref().and_then(|m| if m.starts_with('/') {
                 let real = std::fs::canonicalize(m).unwrap_or_else(|_| m.into());
                 wb_core::beneath::split(std::path::Path::new(m)).and_then(|(r, _)| r.file_name().map(|n| n.to_string_lossy().to_string()))
                     .or_else(|| wb_core::roots::stubs(data).into_iter().find(|s| std::fs::canonicalize(s.stored().root).is_ok_and(|r| real.starts_with(r))).map(|s| s.id))
-            } else { wb_core::roots::Roots::new(data.clone()).project_of(m) });
-            if map_project.is_some() && map_project != project { return Err(wb_core::i18n::t("briefsafe-map-stays").into()); }
+            } else { wb_core::roots::Roots::new(data.clone()).briefsafe_of(m) });
+            if map_briefsafe.is_some() && map_briefsafe != briefsafe { return Err(wb_core::i18n::t("briefsafe-map-stays").into()); }
             if let Some(m) = &map_from
                 && !m.starts_with('/') && !wb_core::roots::for_session(data, m).root.join(format!("{m}.json")).exists() {
                     return Err(wb_core::i18n::t("new-tab-keep-map-not-opened-2").into());
                 }
-            post(data, &Request::OpenTerm { open: TermOpen { map_from, agent, project, by_agent: by_agent(), ..Default::default() } })
+            post(data, &Request::OpenTerm { open: TermOpen { map_from, agent, briefsafe, by_agent: by_agent(), ..Default::default() } })
         }
         Some("show") => match (words.get(1).map(String::as_str), words.get(2), words.get(3)) {
-            // `--project ID SESSION`: a Briefsafe project's conversation, opened only as that project's while it is open.
-            (Some("--project"), Some(p), Some(id)) => {
-                if !wb_core::roots::stubs(data).iter().any(|s| &s.id == p && s.open()) { return Err(wb_core::i18n::t("briefsafe-project-closed").into()); }
+            // `--briefsafe ID SESSION`: a Briefsafe's conversation, opened only as that Briefsafe's while it is open.
+            (Some("--briefsafe"), Some(p), Some(id)) => {
+                if !wb_core::roots::stubs(data).iter().any(|s| &s.id == p && s.open()) { return Err(wb_core::i18n::t("briefsafe-closed").into()); }
                 let located = sessions::locate(data, id);
-                // Both the one asked for and where its moves lead are the project's.
+                // Both the one asked for and where its moves lead are the Briefsafe's.
                 let roots = wb_core::roots::Roots::new(data.clone());
-                if [id.as_str(), located.as_str()].iter().any(|s| roots.project_of(s).as_deref() != Some(p.as_str())) { return Err(wb_core::i18n::t("briefsafe-outside-project").into()); }
+                if [id.as_str(), located.as_str()].iter().any(|s| roots.briefsafe_of(s).as_deref() != Some(p.as_str())) { return Err(wb_core::i18n::t("briefsafe-outside").into()); }
                 if let Some(t) = sessions::open_tabs(data).into_iter().find(|t| t.session.as_deref() == Some(located.as_str())) { return post(data, &Request::FocusTerm { tab: t.tab, agent: by_agent() }); }
                 open_session_of(data, &located, Some(p.clone()))
             }
-            (Some("--project"), _, _) => Err("session show --project needs a project and a session".into()),
+            (Some("--briefsafe"), _, _) => Err("session show --briefsafe needs a Briefsafe and a session".into()),
             _ => show_session(data, words.get(1).ok_or("session show needs an id")?),
         },
         Some("type") => {
@@ -332,13 +332,13 @@ fn session_command(data: &Data, words: &[String]) -> Result<(), String> {
             let from = sender(data);
             let asker = asker(data);
             let left = now_ms();
-            // From a project's conversation: always through ask/ (the host checks it is this project's own). One that
+            // From a Briefsafe's conversation: always through ask/ (the host checks it is this Briefsafe's own). One that
             // cannot take it is said now, not left to a wait for an answer.
-            if in_project {
+            if in_briefsafe {
                 let now = sessions::current_id(data, id);
-                if wb_core::roots::known_session(data, &now).is_none() { return Err(format!("{id} is not a conversation of this project (`whaybench ctl session list`)")); }
-                if !sessions::alive(data, &now) { return Err(format!("{id} is not running: its tab is closed, the person opens it in the project panel")); }
-                from_other(text, "this project").map_err(|e| e.to_string())?;
+                if wb_core::roots::known_session(data, &now).is_none() { return Err(format!("{id} is not a conversation of this Briefsafe (`whaybench ctl session list`)")); }
+                if !sessions::alive(data, &now) { return Err(format!("{id} is not running: its tab is closed, the person opens it in the Briefsafe panel")); }
+                from_other(text, "this Briefsafe").map_err(|e| e.to_string())?;
                 // What the host would not type: said here, where the agent sees it.
                 if text.chars().any(|c| c.is_control() && c != '\n' && c != '\t') { return Err("the text has control characters (colour codes, carriage returns): send plain text".into()); }
             }
@@ -348,11 +348,11 @@ fn session_command(data: &Data, words: &[String]) -> Result<(), String> {
                 from_other(text, "").map_err(|e| e.to_string())?;
                 if text.chars().any(|c| c.is_control() && c != '\n' && c != '\t') { return Err("the text has control characters (colour codes, carriage returns): send plain text".into()); }
             }
-            let tried = if in_project || sandboxed(data) { Err(Refused::Write(String::new())) } else { deliver(data, id, text, from.as_deref(), false, (left, &asker)) };
+            let tried = if in_briefsafe || sandboxed(data) { Err(Refused::Write(String::new())) } else { deliver(data, id, text, from.as_deref(), false, (left, &asker)) };
             match tried {
                 // An agent in a sandbox (Codex) may not write other tabs' input: it leaves a request in ask/, which
                 // Whaybench, outside the sandbox, checks the same way and delivers. A refusal stays a refusal.
-                Err(Refused::Write(_)) if from.is_some() || in_project => {
+                Err(Refused::Write(_)) if from.is_some() || in_briefsafe => {
                     let name = format!("{}-{}.json", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), std::process::id());
                     let request = serde_json::json!({"to": id, "text": text, "from": from, "session": me, "asker": asker, "left": left}).to_string();
                     if request.len() as u64 > ASK_MAX { return Err(format!("the text is too long ({} bytes; at most {ASK_MAX}): write it to a file and send its path", request.len())); }
@@ -369,11 +369,11 @@ fn session_command(data: &Data, words: &[String]) -> Result<(), String> {
         Some("wait") => {
             let id = words.get(1).ok_or("session wait needs an id")?;
             let limit = words.get(2).map(|s| s.parse::<u64>().map_err(|_| "session wait: SECONDS is a number")).transpose()?.unwrap_or(900);
-            // A project's answer goes only to a tab of that project (spec 3.22: project -> host is blocked), checked at
-            // every read: the project may be logged in to while this waits.
-            let caller = sender(data).and_then(|t| sessions::tab_project(data, &t));
-            let outside = |sid: &str| wb_core::roots::Roots::new(data.clone()).project_of(sid).is_some_and(|p| caller.as_deref() != Some(p.as_str()));
-            if outside(id) { return Err(wb_core::i18n::t("briefsafe-outside-project").into()); }
+            // A Briefsafe's answer goes only to a tab of that Briefsafe (spec 3.22: Briefsafe -> host is blocked), checked at
+            // every read: the Briefsafe may be logged in to while this waits.
+            let caller = sender(data).and_then(|t| sessions::tab_briefsafe(data, &t));
+            let outside = |sid: &str| wb_core::roots::Roots::new(data.clone()).briefsafe_of(sid).is_some_and(|p| caller.as_deref() != Some(p.as_str()));
+            if outside(id) { return Err(wb_core::i18n::t("briefsafe-outside").into()); }
             // From the last time something was typed into it, if that was in the last hour: the answer may have come
             // already between `type` and this wait.
             let now = now_ms();
@@ -398,10 +398,10 @@ fn session_command(data: &Data, words: &[String]) -> Result<(), String> {
                 let now = sessions::current_id(data, id);
                 // One root for the check and both reads: a log in between them changes nothing.
                 let root = wb_core::roots::for_session(data, &now);
-                // A root other than the caller's own is a project's: only that project's tab may read it.
+                // A root other than the caller's own is a Briefsafe's: only that Briefsafe's tab may read it.
                 let mine = caller.as_deref().map(|c| wb_core::roots::open_dir(data, c));
-                if root.root != data.root && mine.as_ref() != Some(&root.root) { return Err(wb_core::i18n::t("briefsafe-outside-project").into()); }
-                // In the conversation's own root (a project's answers are in the project).
+                if root.root != data.root && mine.as_ref() != Some(&root.root) { return Err(wb_core::i18n::t("briefsafe-outside").into()); }
+                // In the conversation's own root (a Briefsafe's answers are in the Briefsafe).
                 let answer = || -> Option<serde_json::Value> { serde_json::from_str(&wb_core::paths::read_text(&root.root.join("answers").join(format!("{now}.json"))).ok()?).ok() };
                 let since = since()?;
                 if let Some(v) = since.and_then(|s| answer().filter(|v| v["at"].as_i64().is_some_and(|at| at >= s))) { println!("{}", v["text"].as_str().unwrap_or("")); return Ok(()); }
@@ -463,25 +463,25 @@ pub fn show_session(data: &Data, id: &str) -> Result<(), String> {
 /// The session in a new tab: attached if it runs in the background, else started again from where it was saved.
 fn open_session(data: &Data, id: &str) -> Result<(), String> { open_session_of(data, id, None) }
 
-/// `project`: the one the session is known to be of (a tab of last time); else found by its record.
-fn open_session_of(data: &Data, id: &str, project: Option<String>) -> Result<(), String> {
-    let project = project.or_else(|| wb_core::roots::Roots::new(data.clone()).project_of(id));
-    // Known nowhere (a project's whose project has closed since its row was drawn): not opened on the host instead.
-    if project.is_none() && wb_core::roots::known_session(data, id).is_none() && sessions::agent(id).is_none() {
-        return Err(wb_core::i18n::t("briefsafe-project-closed").into());
+/// `briefsafe`: the one the session is known to be of (a tab of last time); else found by its record.
+fn open_session_of(data: &Data, id: &str, briefsafe: Option<String>) -> Result<(), String> {
+    let briefsafe = briefsafe.or_else(|| wb_core::roots::Roots::new(data.clone()).briefsafe_of(id));
+    // Known nowhere (a Briefsafe's whose Briefsafe has closed since its row was drawn): not opened on the host instead.
+    if briefsafe.is_none() && wb_core::roots::known_session(data, id).is_none() && sessions::agent(id).is_none() {
+        return Err(wb_core::i18n::t("briefsafe-closed").into());
     }
     match sessions::agent(id) {
         Some(a) if a.get("kind").and_then(|k| k.as_str()) == Some("interactive") => {
             Err(wb_core::i18n::t("working-in-another-terminal-no-input").into())
         }
-        Some(_) => post(data, &Request::OpenTerm { open: TermOpen { attach: Some(id.to_string()), project, by_agent: by_agent(), ..Default::default() } }),
+        Some(_) => post(data, &Request::OpenTerm { open: TermOpen { attach: Some(id.to_string()), briefsafe, by_agent: by_agent(), ..Default::default() } }),
         None => {
             let resume = sessions::resumable(data, id);
             if resume != id {
                 record::decide("session", "reopened under the earlier number", "no conversation is saved under this number", &[("session", id.to_string()), ("resumed", resume.clone())]);
                 sessions::moved_back(data, &resume);
             }
-            post(data, &Request::OpenTerm { open: TermOpen { resume: Some(resume), project, by_agent: by_agent(), ..Default::default() } })
+            post(data, &Request::OpenTerm { open: TermOpen { resume: Some(resume), briefsafe, by_agent: by_agent(), ..Default::default() } })
         }
     }
 }
@@ -491,9 +491,9 @@ struct Reattach {
     at: u64,
     /// Every open tab in order: its session, or nothing for a tab without a conversation.
     tabs: Vec<Option<String>>,
-    /// The Briefsafe project of each tab, in the same order (none for the host's).
+    /// The Briefsafe of each tab, in the same order (none for the host's).
     #[serde(default)]
-    projects: Vec<Option<String>>,
+    briefsafes: Vec<Option<String>>,
     /// The add-on agent of each tab, in the same order (none for Claude Code).
     #[serde(default)]
     agents: Vec<Option<String>>,
@@ -507,10 +507,10 @@ pub fn remember_tabs(data: &Data) {
     // Tab ids grow with time, so this is the order they were opened in.
     let mut open = sessions::open_tabs(data);
     open.sort_by(|a, b| a.tab.cmp(&b.tab));
-    let projects = open.iter().map(|t| sessions::tab_project(data, &t.tab)).collect();
+    let briefsafes = open.iter().map(|t| sessions::tab_briefsafe(data, &t.tab)).collect();
     let agents = open.iter().map(|t| t.agent.clone()).collect();
     let tabs = open.into_iter().map(|t| t.session.filter(|s| sessions::has_conversation(data, s))).collect();
-    let text = serde_json::to_string(&Reattach { at: now_secs(), tabs, projects, agents }).unwrap_or_default();
+    let text = serde_json::to_string(&Reattach { at: now_secs(), tabs, briefsafes, agents }).unwrap_or_default();
     let _ = write_atomic(&data.cache().join("reattach.json"), text.as_bytes());
 }
 
@@ -520,8 +520,8 @@ pub fn open_first_tabs(data: &Data) {
     let saved = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Reattach>(&t).ok());
     let _ = fs::remove_file(&file);
     let at = saved.as_ref().map_or(0, |s| s.at);
-    let (tabs, mut projects, mut agents) = saved.map(|r| (r.tabs, r.projects, r.agents)).unwrap_or_default();
-    projects.resize(tabs.len(), None);
+    let (tabs, mut briefsafes, mut agents) = saved.map(|r| (r.tabs, r.briefsafes, r.agents)).unwrap_or_default();
+    briefsafes.resize(tabs.len(), None);
     agents.resize(tabs.len(), None);
     if tabs.is_empty() {
         let _ = post(data, &Request::OpenTerm { open: TermOpen::default() });
@@ -533,30 +533,30 @@ pub fn open_first_tabs(data: &Data) {
         // last run that showed one lets go of it a moment after the window closed: go as soon as every one runs in the
         // background, and at most 10 seconds after the window closed.
         // An add-on agent's session has no background: it is opened again from where it was saved.
-        let in_project = |s: &String| tabs.iter().zip(&projects).any(|(t, p)| t.as_ref() == Some(s) && p.is_some());
-        let ready = |s: &String| in_project(s) || sessions::record_of(&data, s).is_some_and(|r| r.get("agent").is_some()) || sessions::agent(&sessions::locate(&data, s)).is_some_and(|a| a.get("kind").and_then(|k| k.as_str()) != Some("interactive"));
+        let in_briefsafe = |s: &String| tabs.iter().zip(&briefsafes).any(|(t, p)| t.as_ref() == Some(s) && p.is_some());
+        let ready = |s: &String| in_briefsafe(s) || sessions::record_of(&data, s).is_some_and(|r| r.get("agent").is_some()) || sessions::agent(&sessions::locate(&data, s)).is_some_and(|a| a.get("kind").and_then(|k| k.as_str()) != Some("interactive"));
         while now_secs() < at + 10 {
             sessions::refresh_agents();
             if tabs.iter().flatten().all(ready) { break; }
             std::thread::sleep(Duration::from_millis(300));
         }
-        for (i, ((s, project), agent)) in tabs.into_iter().zip(projects).zip(agents).enumerate() {
+        for (i, ((s, briefsafe), agent)) in tabs.into_iter().zip(briefsafes).zip(agents).enumerate() {
             // One at a time, or the terminals race and the tabs come back in another order.
             if i > 0 { std::thread::sleep(Duration::from_millis(800)); }
             // A tab without a conversation comes back as what it was: an empty tab.
-            // A project's tab comes back as that project's: it opens only while the project is open, never on the host.
-            if let Some(p) = &project && !wb_core::roots::stubs(&data).iter().any(|st| &st.id == p && st.open()) {
-                record::decide("session", "tab not reopened", "its project is closed", &[("project", p.clone())]);
+            // A Briefsafe's tab comes back as that Briefsafe's: it opens only while the Briefsafe is open, never on the host.
+            if let Some(p) = &briefsafe && !wb_core::roots::stubs(&data).iter().any(|st| &st.id == p && st.open()) {
+                record::decide("session", "tab not reopened", "its Briefsafe is closed", &[("briefsafe", p.clone())]);
                 continue;
             }
             let Some(s) = s else {
-                let _ = post(&data, &Request::OpenTerm { open: TermOpen { project, agent, ..Default::default() } });
+                let _ = post(&data, &Request::OpenTerm { open: TermOpen { briefsafe, agent, ..Default::default() } });
                 continue;
             };
             let now = sessions::locate(&data, &s);
             record::decide("session", "tab reopened", "a tab open last time", &[("old", s), ("new", now.clone())]);
             // Always a new tab: the last run's tabs may still be handing their sessions over and look open.
-            if let Err(e) = open_session_of(&data, &now, project) { record::warn("session", "tab not reopened", &e, &[("session", now)]); }
+            if let Err(e) = open_session_of(&data, &now, briefsafe) { record::warn("session", "tab not reopened", &e, &[("session", now)]); }
         }
     });
 }
@@ -586,8 +586,8 @@ pub fn send(data: &Data, words: &[String]) -> Result<(), String> {
     while Instant::now() < end {
         if out.exists() {
             println!("{}", out.display());
-            // Said to whoever asked, not only in the log: a picture taken while a project is open goes after a while.
-            if matches!(request, Request::Shot { .. }) && (!wb_core::roots::Roots::new(data.clone()).projects().is_empty()
+            // Said to whoever asked, not only in the log: a picture taken while a Briefsafe is open goes after a while.
+            if matches!(request, Request::Shot { .. }) && (!wb_core::roots::Roots::new(data.clone()).briefsafes().is_empty()
                 || wb_core::paths::list_dir(&data.cache()).iter().any(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("view-protected-")))) {
                 eprintln!("{}", wb_core::i18n::t("shot-removed-later"));
             }
@@ -614,13 +614,13 @@ pub fn listen(event_loop: &EventLoop<App>, data: &Data) -> Result<(), Box<dyn st
     // A request left by an earlier run is not for this one.
     for f in fs::read_dir(&dir)?.flatten() { let _ = fs::remove_file(f.path()); }
     sessions::drop_dead_inboxes(data);
-    // The menu's browser line is the host's until a project's conversation is chosen.
+    // The menu's browser line is the host's until a Briefsafe's conversation is chosen.
     let _ = fs::remove_file(wb_core::view::chosen_browser_file(data));
     crate::awake::start(data.clone());
     // The Windows start script could not attach the work disk (3.20): ~/work is on the distribution's own disk now.
     if std::env::var("WHAYBENCH_WORK_DISK").as_deref() == Ok("missing") { wb_core::status::say(data, wb_core::i18n::t("work-disk-missing"), 30); }
     let mut ticks = 0u32;
-    let (handle, mut displays) = (event_loop.handle(), crate::project_display::Displays::default());
+    let (handle, mut displays) = (event_loop.handle(), crate::briefsafe_display::Displays::default());
     let mut theme_watch = crate::watch::ThemeWatch::default();
     let mut ask_watch = crate::askwatch::AskWatch::default();
     let asked_data = data.clone();
@@ -666,31 +666,31 @@ pub fn listen(event_loop: &EventLoop<App>, data: &Data) -> Result<(), Box<dyn st
             }
         }
         if ticks.is_multiple_of(10) { state.tell_waiting(); }
-        // Pictures taken while a project was open, once their time is up (and at the first tick, after a restart).
+        // Pictures taken while a Briefsafe was open, once their time is up (and at the first tick, after a restart).
         if ticks.is_multiple_of(100) { crate::render::shots::sweep_expiring(&asked_data); }
         if ticks.is_multiple_of(10) { displays.sync(&handle, &asked_data); }
         // The theme's files, watched by the event loop (read when changed, never looked for).
         theme_watch.sync(&handle, state);
         ask_watch.sync(&handle, state);
-        // A project's programs leave requests in its own root; only those that touch nothing outside are taken.
-        for (pid, root) in wb_core::roots::Roots::new(asked_data.clone()).projects() {
+        // A Briefsafe's programs leave requests in its own root; only those that touch nothing outside are taken.
+        for (bid, root) in wb_core::roots::Roots::new(asked_data.clone()).briefsafes() {
             for bytes in take_files(&root.ctl()) {
                 match serde_json::from_slice::<Request>(&bytes).ok() {
                     // A browser it names is its own, by whatever name; while the person is elsewhere it stays behind, and
                     // it never takes the keyboard.
                     Some(Request::FocusApp { app } | Request::FrontApp { app }) if crate::browsers::is_browser(&app) => {
-                        state.front_project_browser(&pid);
+                        state.front_briefsafe_browser(&bid);
                     }
                     Some(Request::FocusApp { app }) => state.focus_app(&app),
                     Some(Request::FrontApp { app }) => state.front_app(&app),
                     // A picture of its own browser, into its own data: the name it asked by, in its cache.
                     Some(Request::Shot { out, app: Some(app), .. }) if app == wb_core::view::FIREFOX_APP => {
                         match shot_name(&out) {
-                            Some(n) => { state.redraw = true; state.shots.push(Shot { out: Path::new("cache").join(n), panel: None, app: Some(wb_core::view::project_browser_app(&pid)), root: Some(root.root.clone()) }) }
-                            None => record::warn("run", "request refused", "a project's picture goes in its own cache", &[("project", pid.clone())]),
+                            Some(n) => { state.redraw = true; state.shots.push(Shot { out: Path::new("cache").join(n), panel: None, app: Some(wb_core::view::briefsafe_browser_app(&bid)), root: Some(root.root.clone()) }) }
+                            None => record::warn("run", "request refused", "a Briefsafe's picture goes in its own cache", &[("briefsafe", bid.clone())]),
                         }
                     }
-                    Some(_) => record::warn("run", "request refused", "from a project's root only bringing a panel forward and a picture of its browser are taken", &[("project", pid.clone())]),
+                    Some(_) => record::warn("run", "request refused", "from a Briefsafe's root only bringing a panel forward and a picture of its browser are taken", &[("briefsafe", bid.clone())]),
                     None => {}
                 }
             }
@@ -796,7 +796,7 @@ mod tests {
         assert!(typed.len() == 1 && typed[0].contains(&label) && !typed[0].contains("another conversation"), "{label}: {typed:?}");
     }
     #[test]
-    fn a_projects_agent_types_only_plain_text_into_its_own_projects_conversations() {
+    fn a_briefsafes_agent_types_only_plain_text_into_its_own_briefsafes_conversations() {
         use wb_core::roots::{Stub, open_plain, write_marker, write_stub};
         let dir = tempfile::tempdir().unwrap();
         let data = Data::new(dir.path().join("host"));
@@ -811,10 +811,10 @@ mod tests {
         // A record the agent wrote to steer text to the host's conversation.
         rec(&stub.root(), "p2", serde_json::json!({"movedTo": "s-host"}));
         sessions::write_tab(&data, "t-host", Some("s-host"), false);
-        // Its own name: a project tab's requests wait in the runtime folder, the same for every data folder.
+        // Its own name: a Briefsafe tab's requests wait in the runtime folder, the same for every data folder.
         let tab_p = format!("test-p{}", std::process::id());
         sessions::write_tab(&data, &tab_p, Some("p1"), false);
-        sessions::set_tab_project(&data, &tab_p, Some("up"));
+        sessions::set_tab_briefsafe(&data, &tab_p, Some("up"));
         let ask = |n: &str, to: &str, text: &str| write_atomic(&ask_dir(&stub.root()).join(n), serde_json::json!({"to": to, "text": text, "from": "t-host"}).to_string().as_bytes()).unwrap();
         ask("1.json", "s-host", "to the host");
         ask("2.json", "p2", "through a forged move");
@@ -825,8 +825,8 @@ mod tests {
         let typed: Vec<String> = fs::read_dir(sessions::tab_inbox(&data, &tab_p)).unwrap().flatten()
             .map(|f| serde_json::from_slice::<serde_json::Value>(&fs::read(f.path()).unwrap()).unwrap()["text"].as_str().unwrap().to_string()).collect();
         assert_eq!(typed.len(), 1, "{typed:?}");
-        assert!(typed[0].contains("project Up") && typed[0].ends_with("hi"), "the sender is the project: {}", typed[0]);
-        // What became of each, for the asker's wait: kept in the project, never in the host's root.
+        assert!(typed[0].contains("Briefsafe Up") && typed[0].ends_with("hi"), "the sender is the Briefsafe: {}", typed[0]);
+        // What became of each, for the asker's wait: kept in the Briefsafe, never in the host's root.
         use sessions::asked::{Became, read};
         assert_eq!(read(&data, "p1", "t-other").map(|r| r.1), Some(Became::Refused), "not plain text");
         assert_eq!(read(&data, "p1", "t-host").map(|r| r.1), Some(Became::Left));
@@ -847,7 +847,7 @@ mod tests {
     fn w(v: &[&str]) -> Vec<String> { v.iter().map(|s| s.to_string()).collect() }
 
     #[test]
-    fn a_projects_picture_is_a_plain_name_in_its_cache() {
+    fn a_briefsafes_picture_is_a_plain_name_in_its_cache() {
         assert_eq!(shot_name(Path::new("/h/cache/open/up/cache/view-shot-12.png")).as_deref(), Some("view-shot-12.png"));
         for other in ["/x/a.png", "/x/view-shot-1.txt", "/x/view-shot-..", "/"] { assert_eq!(shot_name(Path::new(other)), None, "{other}"); }
     }

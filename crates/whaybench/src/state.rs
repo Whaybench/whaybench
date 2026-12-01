@@ -78,8 +78,8 @@ pub fn slot_of(app: &str) -> Option<&'static str> {
         "whaybench-term" => "term",
         "dev.whaybench.answer" => "answer",
         "dev.whaybench.input" => "input",
-        a if wb_core::view::browser_project(a).is_some() => "view",
-        "org.mozilla.firefox" | "firefox" | "dev.whaybench.view-term" | "dev.whaybench.notify" | "dev.whaybench.project" => "view",
+        a if wb_core::view::browser_briefsafe(a).is_some() => "view",
+        "org.mozilla.firefox" | "firefox" | "dev.whaybench.view-term" | "dev.whaybench.notify" | "dev.whaybench.briefsafe" => "view",
         v if v == wb_core::view::VIEW_APP || v.starts_with("dev.whaybench.view.") => "view",
         v if v.starts_with("dev.whaybench.map.") => "map",
         _ => return None,
@@ -204,7 +204,7 @@ pub struct App {
     pub theme_dirty: bool,
     /// The folder of the theme in force was made anew: ThemeWatch watches the new one.
     pub theme_folder_new: bool,
-    /// A project opened or closed, or an ask folder appeared: the stuck answer panel is watched for again (askwatch).
+    /// A Briefsafe opened or closed, or an ask folder appeared: the stuck answer panel is watched for again (askwatch).
     pub ask_roots_new: bool,
     pub window_size: (i32, i32),
     pub save_due: bool,
@@ -424,7 +424,7 @@ impl App {
         let command = crate::start::exec_line(&args);
         let Some((key, name)) = self.surface.holding_tab(tab).and_then(|p| p.tabs.iter().find(|t| t.id == tab)).map(|t| (t.key.clone(), t.name.clone())) else { return };
         let app = key.split('#').next().unwrap_or(&key).to_string();
-        // A view's title names its page (a project's, maybe): the way back is named by the kind of panel only.
+        // A view's title names its page (a Briefsafe's, maybe): the way back is named by the kind of panel only.
         let name = if app == wb_core::view::VIEW_APP { wb_core::view::panel_title(wb_core::view::FIRST_VIEW) }
             else if let Some(n) = app.strip_prefix(&format!("{}.", wb_core::view::VIEW_APP)) { wb_core::view::panel_title(&n.replace('_', "-")) }
             else { name };
@@ -601,8 +601,8 @@ impl App {
 
     /// A panel of the panel menu: closed if it is open, opened if it is not. `key` is a tab's key or an app id.
     pub fn toggle_panel(&mut self, key: &str, command: Option<&str>) {
-        // The browser is the one of the conversation the person is in: in an isolated project, that project's.
-        if key == wb_core::view::FIREFOX_APP && self.toggle_project_browser() { return; }
+        // The browser is the one of the conversation the person is in: in an isolated Briefsafe, that Briefsafe's.
+        if key == wb_core::view::FIREFOX_APP && self.toggle_briefsafe_browser() { return; }
         let prefix = format!("{key}#");
         let found = self.surface.panels.iter().flat_map(|p| p.tabs.iter()).find(|t| t.key == key || t.key.starts_with(&prefix)).map(|t| t.id);
         match (found, command) {
@@ -746,10 +746,10 @@ impl App {
         let app_id = app_id.filter(|a| !a.is_empty()).unwrap_or_else(|| "app".into());
         // Ubuntu's Firefox is a snap, and a snap names its window <snap>_<app>: it is the view panel's browser all the same.
         let app_id = if app_id == "firefox_firefox" { wb_core::view::FIREFOX_APP.to_string() } else { app_id };
-        // A project's window is its browser, whatever it calls itself: never a bar, a conversation or a settings window.
-        let project = project_of(surface.wl_surface()).map(|(id, _)| id);
-        let app_id = project.as_deref().map_or(app_id, wb_core::view::project_browser_app);
-        let opens = crate::browsers::is_browser(&app_id).then(|| self.browser_opens(project.as_deref()));
+        // A Briefsafe's window is its browser, whatever it calls itself: never a bar, a conversation or a settings window.
+        let briefsafe = briefsafe_of(surface.wl_surface()).map(|(id, _)| id);
+        let app_id = briefsafe.as_deref().map_or(app_id, wb_core::view::briefsafe_browser_app);
+        let opens = crate::browsers::is_browser(&app_id).then(|| self.browser_opens(briefsafe.as_deref()));
         let elsewhere = opens == Some(crate::browsers::Opens::Elsewhere);
         let keys = self.keys_tab();
         let fronts: Vec<(u64, u64)> = self.surface.panels.iter().map(|p| (p.pid, p.tab().id)).collect();
@@ -794,7 +794,7 @@ impl App {
                 layout::Home::Join(_) => { let pid = self.surface.new_pid(); let r = self.surface.free_place(); self.surface.panels.push(Panel::new(pid, tab, r)); pid }
                 layout::Home::Place(rect) => { let pid = self.surface.new_pid(); self.surface.panels.push(Panel::new(pid, tab, rect)); pid }
             }
-        } else if modal || (parent.is_some() && parent_panel.is_none() && project.is_none()) {
+        } else if modal || (parent.is_some() && parent_panel.is_none() && briefsafe.is_none()) {
             let pid = self.surface.new_pid();
             let (w, h) = ((self.surface.w - 80.0).clamp(layout::MIN_W, 760.0), (self.surface.h - 80.0).max(layout::MIN_H));
             let mut p = Panel::new(pid, tab, Rect::new(((self.surface.w - w) / 2.0).max(0.0), 40.0_f64.min(self.surface.h / 10.0), w, h));
@@ -819,7 +819,7 @@ impl App {
         } else {
             // One that opens while the person is elsewhere takes no place of its own over theirs: with its group.
             let saved = self.saved.panels.iter().any(|s| s.tabs.contains(&tab.key));
-            let beside = opens.filter(|_| project.is_some() || !saved).and_then(|_| self.browser_panel());
+            let beside = opens.filter(|_| briefsafe.is_some() || !saved).and_then(|_| self.browser_panel());
             match if elsewhere || beside.is_some() { Err(tab) } else { self.surface.place_saved(&self.saved, tab) } {
                 Ok(pid) => {
                     // A member of this place that the layout does not know opened first and sat here alone: it comes in.
@@ -868,9 +868,9 @@ impl App {
         let window = Window::new_wayland_window(surface);
         self.space.map_element(window.clone(), (r.x as i32, r.y as i32), false);
         self.windows.insert(id, window);
-        if let Some(opens) = opens.filter(|o| project.is_some() || *o != crate::browsers::Opens::WithKeys) { self.place_browser(id, pid, opens, behind, &fronts, keys); }
+        if let Some(opens) = opens.filter(|o| briefsafe.is_some() || *o != crate::browsers::Opens::WithKeys) { self.place_browser(id, pid, opens, behind, &fronts, keys); }
         let asked = self.focus_when_open.take_if(|(prefix, at)| key.starts_with(prefix.as_str()) && at.elapsed() < std::time::Duration::from_secs(30));
-        if asked.is_some() && project.is_none() && opens.is_none_or(|o| o == crate::browsers::Opens::WithKeys)
+        if asked.is_some() && briefsafe.is_none() && opens.is_none_or(|o| o == crate::browsers::Opens::WithKeys)
             && let Some(p) = self.surface.get_mut(pid) && let Some(i) = p.tabs.iter().position(|t| t.id == id) { p.active = i; }
         self.starting.retain(|k, _| key != *k && !key.starts_with(&format!("{k}#")));
         // Where it went and from what (its saved place or a first place): a panel found somewhere odd after a start shows why.
@@ -880,7 +880,7 @@ impl App {
             None => self.focus_panel(pid),
             // The person is there, or asked for it.
             Some(crate::browsers::Opens::WithKeys) => {
-                if project.is_none() { self.host_browser_opened(id); }
+                if briefsafe.is_none() { self.host_browser_opened(id); }
                 // In front of what its group otherwise shows first (the view).
                 if let Some(p) = self.surface.get_mut(pid) && let Some(i) = p.tabs.iter().position(|t| t.id == id) { p.active = i; }
                 self.press_panel(pid);
@@ -1061,15 +1061,15 @@ impl App {
             if let Some(w) = self.windows.get(&p.tab().id) {
                 let g = w.geometry().size;
                 if g.w > 0 && g.h > 0 {
-                    // A project's dialog never covers the whole screen, whatever size it takes.
-                    let of_project = wb_core::view::browser_project(&p.tab().key).is_some();
-                    let w = crate::browsers::room(of_project, g.w, self.surface.w) + 2.0 * pad;
+                    // A Briefsafe's dialog never covers the whole screen, whatever size it takes.
+                    let of_briefsafe = wb_core::view::browser_briefsafe(&p.tab().key).is_some();
+                    let w = crate::browsers::room(of_briefsafe, g.w, self.surface.w) + 2.0 * pad;
                     // A settings window that changes width keeps its middle where it was: placed in the middle of the
                     // screen, it stays there at the size its content gives it, and where the person moved it, there.
                     // Its target moves too: the panel glides to its target each frame and would go back.
                     if p.modal && (w - p.rect.w).abs() > 0.5 { p.rect.x = recentred(p.rect.x, p.rect.w, w, self.surface.w); p.tx = p.rect.x; }
                     p.rect.w = w;
-                    p.rect.h = crate::browsers::room(of_project, g.h, self.surface.h) + layout::title() + pad;
+                    p.rect.h = crate::browsers::room(of_briefsafe, g.h, self.surface.h) + layout::title() + pad;
                 }
             }
         }
@@ -1090,8 +1090,8 @@ impl App {
                 let Some(w) = self.windows.get(&t.id) else { continue };
                 let title = with_states(w.toplevel().unwrap().wl_surface(), |s| s.data_map.get::<XdgToplevelSurfaceData>().unwrap().lock().unwrap().title.clone());
                 if let Some(title) = title.filter(|n| !n.is_empty()) {
-                    // A project's browser says whose it is: there can be several, and the host's.
-                    let title = match project_of(w.toplevel().unwrap().wl_surface()) { Some((_, name)) => format!("{name} · {title}"), None => title };
+                    // A Briefsafe's browser says whose it is: there can be several, and the host's.
+                    let title = match briefsafe_of(w.toplevel().unwrap().wl_surface()) { Some((_, name)) => format!("{name} · {title}"), None => title };
                     let cut = cut_name(&title);
                     if cut != t.name { t.name = cut; }
                 }
@@ -1174,21 +1174,21 @@ impl App {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
-    /// The Briefsafe project whose display it came in by (`project_display`); none: an app of the host.
-    pub project: Option<String>,
-    /// That project's name, shown before its page's title.
-    pub project_name: String,
+    /// The Briefsafe whose display it came in by (`briefsafe_display`); none: an app of the host.
+    pub briefsafe: Option<String>,
+    /// That Briefsafe's name, shown before its page's title.
+    pub briefsafe_name: String,
 }
 
 /// Whether the client is an app of the host: only those may be the input method, type, or be the surface behind the
-/// panels. A project's programs never, or one of them could type in any tab.
-pub fn host_client(c: &smithay::reexports::wayland_server::Client) -> bool { c.get_data::<ClientState>().is_none_or(|s| s.project.is_none()) }
+/// panels. A Briefsafe's programs never, or one of them could type in any tab.
+pub fn host_client(c: &smithay::reexports::wayland_server::Client) -> bool { c.get_data::<ClientState>().is_none_or(|s| s.briefsafe.is_none()) }
 
-/// The project a window is of, by the display it came in by: its id and name.
-pub fn project_of(surface: &WlSurface) -> Option<(String, String)> {
+/// The Briefsafe a window is of, by the display it came in by: its id and name.
+pub fn briefsafe_of(surface: &WlSurface) -> Option<(String, String)> {
     let client = smithay::reexports::wayland_server::Resource::client(surface)?;
     let of = client.get_data::<ClientState>()?;
-    of.project.clone().map(|id| (id, of.project_name.clone()))
+    of.briefsafe.clone().map(|id| (id, of.briefsafe_name.clone()))
 }
 
 impl TextInputActivation for App {}
@@ -1221,7 +1221,7 @@ pub fn can_go_out(p: &Panel) -> bool {
 /// `<view>.<name>`, an imported map `<map>.i<n>`), its number after `#`; not a terminal in the view's place
 /// (`dev.whaybench.view-term`) or the map style settings (`dev.whaybench.mapstyle`).
 pub fn goes_out(key: &str) -> bool {
-    const OUT: [&str; 7] = ["dev.whaybench.map", "dev.whaybench.sessions", "dev.whaybench.files", "dev.whaybench.answer", "dev.whaybench.notify", "dev.whaybench.project", wb_core::view::VIEW_APP];
+    const OUT: [&str; 7] = ["dev.whaybench.map", "dev.whaybench.sessions", "dev.whaybench.files", "dev.whaybench.answer", "dev.whaybench.notify", "dev.whaybench.briefsafe", wb_core::view::VIEW_APP];
     let app = key.split('#').next().unwrap_or(key);
     OUT.iter().any(|a| app == *a || app.strip_prefix(a).is_some_and(|rest| rest.starts_with('.')))
 }

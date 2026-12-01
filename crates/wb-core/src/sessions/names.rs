@@ -53,7 +53,7 @@ pub fn map_name(d: &Data, id: &str) -> Option<String> {
 pub fn session_name(d: &Data, id: &str) -> String {
     // A name the person gave in Claude Code (/rename, --name) comes first: the program does not undo it.
     if let Some(n) = record_of(d, id).and_then(|r| r.get("titleByPerson")?.as_str().map(String::from)).filter(|n| !n.is_empty()) { return n; }
-    // A project session's name is the project's: it says what the conversation is about.
+    // A Briefsafe session's name is the Briefsafe's: it says what the conversation is about.
     let file = crate::roots::known_session(d, id).unwrap_or_else(|| d.clone()).root.join("names.json");
     let mut names: Value = crate::paths::read_kept::<Option<Value>>(&file).filter(Value::is_object).unwrap_or_else(|| serde_json::json!({}));
     let running = strip_count(agent(id).as_ref().and_then(|a| a.get("name")).and_then(Value::as_str).unwrap_or(""));

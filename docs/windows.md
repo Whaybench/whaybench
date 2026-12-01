@@ -75,7 +75,7 @@ The setup turns these on by itself. If it says **WSL could not be installed**, t
 
 ## The work disk
 
-Your projects (`~/work` inside Whaybench) are kept on a disk of their own, `%LOCALAPPDATA%\Whaybench\work.vhdx`. It
+Your Briefsafes (`~/work` inside Whaybench) are kept on a disk of their own, `%LOCALAPPDATA%\Whaybench\work.vhdx`. It
 grows as it fills, up to 1 TB, and stays when Whaybench or its Linux system is removed.
 
 - The setup asks once for **administrator rights** to make and attach it. Without them Whaybench still runs, with
@@ -95,7 +95,7 @@ Linux system too. The work disk stays. To remove the rest by hand:
 
 1. `wsl --unregister Whaybench` in **Command Prompt** (if you kept the Linux system): this deletes it and everything
    in it.
-2. `wsl --shutdown`, then delete `%LOCALAPPDATA%\Whaybench\work.vhdx` (your projects) and the folder.
+2. `wsl --shutdown`, then delete `%LOCALAPPDATA%\Whaybench\work.vhdx` (your Briefsafes) and the folder.
 3. If the uninstaller said so, delete **Whaybench\MountWork** in **Task Scheduler**.
 
 ## Still stuck

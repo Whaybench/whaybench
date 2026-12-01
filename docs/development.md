@@ -28,7 +28,7 @@ flowchart TD
 | `whaybench-panel` | Runs one GTK 4 panel per process. Its first argument selects the panel, such as `map` or `sessions`. |
 | `whaybench-term` | Runs inside each Alacritty conversation tab. It starts the agent and relays terminal input and output. |
 | `wb-core` | Shares data paths, translations, hooks, session records, maps and memory across the programs. |
-| `wb-store` | Manages projects, documents, history and queues. It also builds `whaybench-project`. |
+| `wb-store` | Manages Briefsafes, documents, history and queues. It also builds `whaybench-briefsafe`. |
 | `whaybench-tools` | Builds `whaybench-view` to work with views and `whaybench-files` to attach files to map nodes. |
 
 If a built-in panel keeps crashing, Whaybench limits it to three starts in a minute. It leaves the panel closed and
@@ -53,7 +53,7 @@ message from the `Stop` event.
 | Node content and history | `memory/memory.db` |
 
 Whaybench chooses the data directory from `--data-dir`, then `WHAYBENCH_DATA_DIR`, then `$XDG_DATA_HOME/whaybench`.
-The fallback is `~/.local/share/whaybench`. A [Briefsafe project](guide/briefsafe.md) has its own data root.
+The fallback is `~/.local/share/whaybench`. A [Briefsafe](guide/briefsafe.md) has its own data root.
 
 **Sessions**, **Answer**, **Files** and **Conversation map** read these records. The map follows your selected session,
 or the one that changed last when none is selected. If the terminal works but the panels stay empty after a turn, check
@@ -112,14 +112,14 @@ The Codex add-on configures these writable roots within the Whaybench data direc
 | Folder | What uses it |
 | --- | --- |
 | `view/`, `show/` | View requests and content to show |
-| `projects/` | Project records and documents |
+| `briefsafes/` | Briefsafe records and documents |
 | `node-files/` | File attachments to map nodes |
 | `ask/` | Requests Whaybench checks before delivering to another tab |
 | `cache/subagents/` | Task records for work reported by another program |
 
 These come on top of the conversation's working folder, and each launch sets them from the add-on. Keep these roots
-narrow so Codex settings, add-ons and other tabs' input stay outside them. If Codex cannot create a project from the
-sandbox, choose **New project** in the project panel.
+narrow so Codex settings, add-ons and other tabs' input stay outside them. If Codex cannot create a Briefsafe from the
+sandbox, choose **New Briefsafe** in the Briefsafe panel.
 
 ## Build from source
 

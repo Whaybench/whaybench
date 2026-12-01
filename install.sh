@@ -32,7 +32,7 @@ if [ "${1:-}" = --rollback ]; then
         (cd "$prev" && sha256sum -c --quiet .sha256sums >/dev/null 2>&1) || fail "the earlier version in $prev is incomplete or changed."
         for f in "$prev"/whaybench* "$prev/alacritty"; do [ -x "$f" ] || fail "the earlier version in $prev is incomplete (${f##*/})."; done
     else
-        for f in whaybench whaybench-panel whaybench-term whaybench-view whaybench-project whaybench-files alacritty; do [ -x "$prev/$f" ] || fail "the earlier version in $prev is incomplete ($f)."; done
+        for f in whaybench whaybench-panel whaybench-term whaybench-view whaybench-briefsafe whaybench-files alacritty; do [ -x "$prev/$f" ] || fail "the earlier version in $prev is incomplete ($f)."; done
     fi
     "$prev/whaybench" --version >/dev/null 2>&1 || fail "the earlier version in $prev does not run here."
     now=$(readlink "$LIB" 2>/dev/null || true)

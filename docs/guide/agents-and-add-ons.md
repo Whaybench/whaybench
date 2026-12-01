@@ -55,8 +55,8 @@ For a regular Codex tab, Whaybench uses the `codex` folder in its data directory
 your model and reasoning effort settings when it first creates the configuration. To change them for Whaybench's Codex
 tabs later, edit `model` or `model_reasoning_effort` in `codex/config.toml` in that data directory and open a new tab.
 On each launch it adds the map tool settings and rewrites the hook definitions there. Codex runs with workspace write
-access and can write to selected Whaybench folders for features such as the **View** panel. An isolated [Briefsafe
-project](briefsafe.md) has its own sign-in.
+access and can write to selected Whaybench folders for features such as the **View** panel. An isolated
+[Briefsafe](briefsafe.md) has its own sign-in.
 
 Use `/fork` in Codex to branch the conversation. With the hooks trusted, the fork starts from the map of the one it came
 from.
@@ -77,9 +77,9 @@ prompt. With the panel closed, agy asks in the terminal. agy's status line shows
 the plan's 5-hour and weekly use, and the notifications panel shows the same, apart from Claude Code's. In a
 Whaybench tab this second line takes the place of a status line you set up in agy yourself.
 
-In an isolated [Briefsafe project](briefsafe.md), agy runs in the project's container and signs in there, once for each
-project: the first Antigravity tab shows agy's sign-in. agy's own sandbox cannot start in the container, so agy runs
-there without it, in its default mode: the container keeps it in the project.
+In an isolated [Briefsafe](briefsafe.md), agy runs in the Briefsafe's container and signs in there, once for each
+Briefsafe: the first Antigravity tab shows agy's sign-in. agy's own sandbox cannot start in the container, so agy runs
+there without it, in its default mode: the container keeps it in the Briefsafe.
 
 ## Check what each agent records
 
@@ -124,7 +124,7 @@ data](../reference/settings-and-data.md)
 | Language | `languages/<id>/` | **Settings → Language** | [Languages](../../addons/languages/README.md) |
 | Map style | `map-styles/<id>/` | **Display style** in the map panel | [Map styles](../../addons/map-styles/README.md) |
 | Theme | `themes/<id>/` | **Settings → Theme** | [Themes](../../addons/themes/README.md) |
-| Project document template | `project-docs/<id>/` | **+ Document** in a plain project; copied into a Briefsafe project when it is made | [Templates](../../addons/project-docs/README.md) |
+| Briefsafe document template | `briefsafe-docs/<id>/` | Copied into a Briefsafe when it is made; **+ Document** in an open Briefsafe | [Templates](../../addons/briefsafe-docs/README.md) |
 
 If an add-on is missing from its picker, restart Whaybench and check the folder and required files against its
 guide. After choosing a language, use **Whaybench → Restart** to apply it.
@@ -150,7 +150,7 @@ For changes to a bundled add-on's own files, make a copy under a new folder name
 
 To remove an add-on, delete its folder. A deleted bundled folder stays deleted. A missing theme falls back to
 **Light**, a missing map style to **Default**. A removed language falls back to **English** after restart. Documents
-already made from a removed template stay in their projects. Sessions that use a removed agent need that add-on to
+already made from a removed template stay in their Briefsafes. Sessions that use a removed agent need that add-on to
 reopen.
 
 ## Add another agent

@@ -1,14 +1,14 @@
-//! A Briefsafe project's container (spec 3.22): rootless podman, one per project. In it the project's agents and the
-//! Whaybench commands they call. It gets the project folder and the project's open data place (the same paths as on
+//! A Briefsafe's container (spec 3.22): rootless podman, one per Briefsafe. In it the Briefsafe's agents and the
+//! Whaybench commands they call. It gets the Briefsafe folder and the Briefsafe's open data place (the same paths as on
 //! the host), the host's programs read-only, and nothing of the host's data or settings: no writable way back.
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
-use crate::{paths::Data, roots::{CLAUDE_DIR, PROJECT_DATA, Stub}};
+use crate::{paths::Data, roots::{CLAUDE_DIR, BRIEFSAFE_DATA, Stub}};
 
-/// The container's name: the project and the data folder it belongs to, so two data folders' projects of the same id
+/// The container's name: the Briefsafe and the data folder it belongs to, so two data folders' Briefsafes of the same id
 /// never take each other's container.
 pub fn name(s: &Stub) -> String {
     let place = s.open_at.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
@@ -18,8 +18,8 @@ pub fn name(s: &Stub) -> String {
 
 fn hash(text: &str) -> u64 { text.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)) }
 
-/// Where a project's programs find Whaybench's display: a folder of the host's with one socket in it, which takes only
-/// that project's windows. A folder, not the socket itself: a restarted Whaybench makes the socket anew in it.
+/// Where a Briefsafe's programs find Whaybench's display: a folder of the host's with one socket in it, which takes only
+/// that Briefsafe's windows. A folder, not the socket itself: a restarted Whaybench makes the socket anew in it.
 pub const DISPLAY_IN_CONTAINER: &str = "/opt/whaybench/display";
 pub const DISPLAY_SOCKET: &str = "wayland-0";
 
@@ -33,7 +33,7 @@ fn os_value<'a>(os_release: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// The official image of the host's distribution and version, so the host's programs run in it unchanged. None: no
-/// image fits, and the project runs without isolation, as before (spec 3.22).
+/// image fits, and the Briefsafe runs without isolation, as before (spec 3.22).
 pub fn image_for(os_release: &str) -> Option<String> {
     let (id, version) = (os_value(os_release, "ID")?, os_value(os_release, "VERSION_ID"));
     match id {
@@ -51,10 +51,10 @@ pub fn host_image() -> Option<String> { image_for(&std::fs::read_to_string("/etc
 
 pub fn podman_found() -> bool { Command::new("podman").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) }
 
-/// Whether projects can be isolated here: podman and an image for this distribution. Without, they open as before.
+/// Whether Briefsafes can be isolated here: podman and an image for this distribution. Without, they open as before.
 pub fn isolation() -> bool { podman_found() && host_image().is_some() }
 
-/// Noted by the host beside the open place when a project was opened in its container: from then until it closes its
+/// Noted by the host beside the open place when a Briefsafe was opened in its container: from then until it closes its
 /// conversations run there or not at all, whatever podman answers later (spec 3.22).
 fn isolated_mark(s: &Stub) -> PathBuf { s.open_at.with_extension("isolated") }
 pub fn note_isolated(s: &Stub, on: bool) -> std::io::Result<()> {
@@ -77,14 +77,14 @@ pub fn running(s: &Stub) -> bool {
 fn real_dir(program: &Path) -> Option<PathBuf> { std::fs::canonicalize(program).ok()?.parent().map(Path::to_path_buf) }
 
 /// What the container is started with (spec 3.22). `home` is the person's home folder, `programs` the folders of the
-/// programs the agents run (Whaybench's own and each agent's), `display` the folder of the project's own display.
+/// programs the agents run (Whaybench's own and each agent's), `display` the folder of the Briefsafe's own display.
 pub fn run_args(s: &Stub, image: &str, home: &Path, programs: &[PathBuf], display: Option<&Path>) -> Vec<String> {
     let path = |p: &Path| p.to_string_lossy().to_string();
     let data = path(&s.open_at);
-    // No capabilities and no gaining of privileges: the agents work as the person, in their project.
+    // No capabilities and no gaining of privileges: the agents work as the person, in their Briefsafe.
     let mut a: Vec<String> = ["run", "-d", "--init", "--name", &name(s), "--userns=keep-id", "--security-opt", "label=disable",
         "--cap-drop=ALL", "--security-opt=no-new-privileges",
-        // The project's browser shares pictures between its processes there; podman's own 64 MB are few for it.
+        // The Briefsafe's browser shares pictures between its processes there; podman's own 64 MB are few for it.
         "--shm-size=1g"].map(String::from).to_vec();
     // The time of day is the computer's (a container's is UTC), where it has one: podman refuses to start without.
     if std::fs::canonicalize("/etc/localtime").is_ok() { a.push("--tz=local".into()); }
@@ -96,14 +96,14 @@ pub fn run_args(s: &Stub, image: &str, home: &Path, programs: &[PathBuf], displa
     bind(&s.folder, &s.folder, false);
     // The data where it rests is not for the agents to touch: they see it at its open place only. An empty place
     // (notmpcopyup: podman would otherwise copy what is under it into the tmpfs).
-    let resting = s.folder.join(PROJECT_DATA);
+    let resting = s.folder.join(BRIEFSAFE_DATA);
     if !s.vault { bind(&s.stored().root, &s.open_at, false); }
-    // The host's agent add-ons, read-only where the project's data names them: a project's agents are set up from them.
-    // Apart from the project's data (a vault's FUSE folder cannot take a mount): found there by WHAYBENCH_AGENT_ADDONS.
+    // The host's agent add-ons, read-only where the Briefsafe's data names them: a Briefsafe's agents are set up from them.
+    // Apart from the Briefsafe's data (a vault's FUSE folder cannot take a mount): found there by WHAYBENCH_AGENT_ADDONS.
     if let Some(host) = s.open_at.ancestors().nth(3) && host.join("addons/agents").is_dir() { bind(&host.join("addons/agents"), Path::new(crate::agents::ADDONS_IN_CONTAINER), true); }
     if let Some(at) = display { bind(at, Path::new(DISPLAY_IN_CONTAINER), true); }
     for p in ["/usr", "/etc/alternatives", "/etc/fonts", "/etc/pki", "/etc/ssl", "/etc/ca-certificates"].map(Path::new).iter().filter(|p| p.exists()) { bind(p, p, true); }
-    // A home of the project's own, writable (tool caches, settings), where the person's is: nothing of theirs in it.
+    // A home of the Briefsafe's own, writable (tool caches, settings), where the person's is: nothing of theirs in it.
     // A vault's is in the vault, named by HOME only (a FUSE folder cannot be mounted).
     if !s.vault { bind(&s.stored().root.join("home"), home, false); }
     // In its ~/.local/bin only links to the agents' programs, made by the host at each start (`programs_bin`).
@@ -132,10 +132,10 @@ pub fn run_args(s: &Stub, image: &str, home: &Path, programs: &[PathBuf], displa
     a
 }
 
-/// The project's own Claude Code folder, made once from the person's: their settings and plugin lists (not their
-/// sign-in, conversations or history), and the project folder already trusted, since Whaybench made it.
+/// The Briefsafe's own Claude Code folder, made once from the person's: their settings and plugin lists (not their
+/// sign-in, conversations or history), and the Briefsafe folder already trusted, since Whaybench made it.
 pub fn prepare_claude(s: &Stub, home: &Path) -> Result<(), String> {
-    // Written where the project's data rests, which its agents can change: beneath it, never through their links.
+    // Written where the Briefsafe's data rests, which its agents can change: beneath it, never through their links.
     let rest = s.stored().root;
     let exists = |rel: &str| crate::beneath::read(&rest, Path::new(rel), crate::beneath::READ_LIMIT).is_ok();
     let put = |rel: &str, bytes: &[u8]| crate::beneath::write(&rest, Path::new(rel), bytes).map_err(|e| format!("{rel}: {e}"));
@@ -152,7 +152,7 @@ pub fn prepare_claude(s: &Stub, home: &Path) -> Result<(), String> {
         let host = host_json(f);
         if host.is_null() { continue; }
         if !exists(&rel) { put(&rel, host.to_string().as_bytes())?; continue; }
-        // The person's entries over the project's copy (their install paths change with each update), the rest kept.
+        // The person's entries over the Briefsafe's copy (their install paths change with each update), the rest kept.
         let mut own = own_json(&rel);
         let changed = match key {
             Some(k) => own.is_object() && { let (c, r) = merge_installs(&mut own, &host, k, &cache); removed = r; c },
@@ -166,11 +166,11 @@ pub fn prepare_claude(s: &Stub, home: &Path) -> Result<(), String> {
         put("claude/settings.json", serde_json::Value::Object(kept).to_string().as_bytes())?;
         put("claude/whaybench-seen.json", serde_json::json!({"enabledPlugins": all.get("enabledPlugins").cloned().unwrap_or_default()}).to_string().as_bytes())?;
     } else {
-        // At each log in (spec 3.22): a plugin the person added is on here too, unless the project's agents set it
+        // At each log in (spec 3.22): a plugin the person added is on here too, unless the Briefsafe's agents set it
         // themselves (their on or off stays); the person's marketplaces as theirs are now; one the person removed goes.
         let (host, mut own) = (host_json("settings.json"), own_json("claude/settings.json"));
         if own.is_object() {
-            // The person's on or off as last brought in: where the project's still equals it, the person's change follows.
+            // The person's on or off as last brought in: where the Briefsafe's still equals it, the person's change follows.
             let seen = own_json("claude/whaybench-seen.json");
             let mut changed = follow_person(&mut own, &host, &seen, "enabledPlugins") | merge_keys(&mut own, &host, &["extraKnownMarketplaces"], false);
             if let Some(on) = own.get_mut("enabledPlugins").and_then(serde_json::Value::as_object_mut) {
@@ -188,10 +188,10 @@ pub fn prepare_claude(s: &Stub, home: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Puts the person's entries of each named object into the project's (theirs win, the project's own others stay).
+/// Puts the person's entries of each named object into the Briefsafe's (theirs win, the Briefsafe's own others stay).
 /// Whether anything changed.
-/// One object of the person's settings into the project's: a name the project lacks is added, and one whose value
-/// is still what the person had last time (`seen`) takes the person's value now; one the project's agents changed
+/// One object of the person's settings into the Briefsafe's: a name the Briefsafe lacks is added, and one whose value
+/// is still what the person had last time (`seen`) takes the person's value now; one the Briefsafe's agents changed
 /// stays theirs.
 fn follow_person(own: &mut serde_json::Value, host: &serde_json::Value, seen: &serde_json::Value, key: &str) -> bool {
     let Some(theirs) = host.get(key).and_then(serde_json::Value::as_object) else { return false };
@@ -205,7 +205,7 @@ fn follow_person(own: &mut serde_json::Value, host: &serde_json::Value, seen: &s
     changed
 }
 
-/// `fill_only`: only names the project has not set.
+/// `fill_only`: only names the Briefsafe has not set.
 fn merge_keys(own: &mut serde_json::Value, host: &serde_json::Value, keys: &[&str], fill_only: bool) -> bool {
     let mut changed = false;
     for k in keys {
@@ -217,7 +217,7 @@ fn merge_keys(own: &mut serde_json::Value, host: &serde_json::Value, keys: &[&st
     changed
 }
 
-/// Installs of each plugin: the person's (user scope) over the project's, the project's own (project or local scope)
+/// Installs of each plugin: the person's (user scope) over the Briefsafe's, the Briefsafe's own (Briefsafe or local scope)
 /// kept beside them.
 fn merge_installs(own: &mut serde_json::Value, host: &serde_json::Value, key: &str, cache: &Path) -> (bool, Vec<String>) {
     let Some(theirs) = host.get(key).and_then(serde_json::Value::as_object) else { return (false, Vec::new()) };
@@ -226,7 +226,7 @@ fn merge_installs(own: &mut serde_json::Value, host: &serde_json::Value, key: &s
     let mut changed = false;
     for (id, list) in theirs {
         let mut next: Vec<serde_json::Value> = list.as_array().cloned().unwrap_or_default();
-        // The project's own installs stay beside them; older copies of the person's (from their cache) do not.
+        // The Briefsafe's own installs stay beside them; older copies of the person's (from their cache) do not.
         for e in mine.get(id).and_then(serde_json::Value::as_array).into_iter().flatten() {
             if !from_person(e) && !next.contains(e) { next.push(e.clone()); }
         }
@@ -256,7 +256,7 @@ fn merge_top(own: &mut serde_json::Value, host: &serde_json::Value, keys: &[&str
 
 /// The agents' ~/.local/bin in the container: links to the real places of the person's agent programs (Whaybench's
 /// commands, Claude Code and each agent add-on's), nothing else of that folder. Made again at each start.
-/// The program links' folder: in the project's data, or for a vault in its run folder (a FUSE folder cannot be mounted).
+/// The program links' folder: in the Briefsafe's data, or for a vault in its run folder (a FUSE folder cannot be mounted).
 fn bin_dir(s: &Stub) -> PathBuf { if s.vault { crate::vault::run_dir(s).join("bin") } else { s.stored().root.join("cache/bin") } }
 
 pub fn programs_bin(s: &Stub, home: &Path) -> Result<(), String> {
@@ -281,7 +281,7 @@ pub fn programs_bin(s: &Stub, home: &Path) -> Result<(), String> {
         // Its home is in the vault: `$HOME/.local/bin` (the plugins' hooks name it) leads to the same links.
         // A convenience only (PATH names the links' own folder): the agents can spoil it in their home, never the open.
         if let Err(e) = crate::beneath::link(&s.stored().root, Path::new("home/.local/bin"), &home.join(".local/bin")) {
-            crate::log::warn("session", "program links not named in the vault's home", &e.to_string(), &[("project", s.id.clone())]);
+            crate::log::warn("session", "program links not named in the vault's home", &e.to_string(), &[("briefsafe", s.id.clone())]);
         }
         return Ok(());
     }
@@ -294,20 +294,20 @@ pub fn programs_bin(s: &Stub, home: &Path) -> Result<(), String> {
 /// `programs_bin` for a tab opening into a running container: in turn with a start or another tab doing the same.
 pub fn refresh_programs(s: &Stub, home: &Path) -> Result<(), String> { locked(s, || programs_bin(s, home)) }
 
-/// Noted while a project is being closed: its tabs close first, ending their agents, before its container stops.
+/// Noted while a Briefsafe is being closed: its tabs close first, ending their agents, before its container stops.
 fn closing_mark(s: &Stub) -> PathBuf { s.open_at.with_extension("closing") }
 /// Only while the close that made the mark runs: one left by a close that was killed does not keep tabs away.
 pub fn closing(s: &Stub) -> bool {
     std::fs::read_to_string(closing_mark(s)).ok().and_then(|t| t.trim().parse::<u32>().ok()).is_some_and(|pid| Path::new(&format!("/proc/{pid}")).exists())
 }
 
-/// Asks the project's tabs to close and waits for them, `wait` at most (an answer being written is let finish its
+/// Asks the Briefsafe's tabs to close and waits for them, `wait` at most (an answer being written is let finish its
 /// file; a tab that will not go is left to the container's stop).
 pub fn close_tabs(s: &Stub, host: &Data, wait: std::time::Duration) {
     let _ = std::fs::write(closing_mark(s), std::process::id().to_string());
     let until = std::time::Instant::now() + wait;
     while std::time::Instant::now() < until {
-        let mine = crate::sessions::open_tabs(host).iter().any(|t| crate::sessions::tab_project(host, &t.tab).as_deref() == Some(s.id.as_str()));
+        let mine = crate::sessions::open_tabs(host).iter().any(|t| crate::sessions::tab_briefsafe(host, &t.tab).as_deref() == Some(s.id.as_str()));
         if !mine { break; }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
@@ -323,10 +323,10 @@ fn agent_programs(s: &Stub, home: &Path) -> Vec<(String, PathBuf)> {
 /// `agy`): its own place in there is the program links' folder.
 const LOCAL_BIN_IN_CONTAINER: &str = "/opt/whaybench/local-bin";
 
-/// The programs the project's agents run: Whaybench's, Claude Code's and each agent add-on's (its `command`), as
+/// The programs the Briefsafe's agents run: Whaybench's, Claude Code's and each agent add-on's (its `command`), as
 /// (name, where the host has it, and where it is mounted when that is not the same place).
 fn agent_program_files(s: &Stub, home: &Path) -> Vec<(String, PathBuf, Option<PathBuf>)> {
-    let mut names: Vec<String> = ["whaybench", "whaybench-view", "whaybench-project", "whaybench-files", "claude"].map(String::from).to_vec();
+    let mut names: Vec<String> = ["whaybench", "whaybench-view", "whaybench-briefsafe", "whaybench-files", "claude"].map(String::from).to_vec();
     if let Some(host) = s.open_at.ancestors().nth(3) {
         for a in crate::agents::list(host).into_iter().filter_map(|(id, _)| crate::agents::load(host, &id).ok()) {
             if !a.command.contains('/') && !names.contains(&a.command) { names.push(a.command); }
@@ -342,10 +342,10 @@ fn agent_program_files(s: &Stub, home: &Path) -> Vec<(String, PathBuf, Option<Pa
     }).collect()
 }
 
-/// One at a time per project: two starts (two tabs, a tab and `open`) must not remove each other's container.
+/// One at a time per Briefsafe: two starts (two tabs, a tab and `open`) must not remove each other's container.
 fn locked<T>(s: &Stub, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> { flocked(&s.open_at.with_extension("lock"), work) }
 
-/// One of opening, closing and restoring a project at a time: a restore must not run while an open starts its agents.
+/// One of opening, closing and restoring a Briefsafe at a time: a restore must not run while an open starts its agents.
 /// (A lock of its own: `start` takes the container's lock inside an open.)
 pub fn life<T>(s: &Stub, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> { flocked(&s.open_at.with_extension("life"), work) }
 
@@ -360,27 +360,27 @@ fn flock_with<T>(file: &Path, how: i32, work: impl FnOnce() -> Result<T, String>
     work()
 }
 
-/// Starts the project's container if it is not running, from where the project's data rests: its open place is
+/// Starts the Briefsafe's container if it is not running, from where the Briefsafe's data rests: its open place is
 /// made only after this worked (spec 3.22).
 pub fn start(s: &Stub, programs: &[PathBuf]) -> Result<(), String> {
     locked(s, || {
-        if s.vault && !crate::vault::ready(s) { return Err(format!("project {}'s vault is not open", s.id)); }
+        if s.vault && !crate::vault::ready(s) { return Err(format!("Briefsafe {}'s vault is not open", s.id)); }
         if running(s) {
             // Paused and left so (a snapshot that did not finish): going again.
             if status(s).as_deref() == Some("paused") { let _ = Command::new("podman").args(["unpause", &name(s)]).stdout(Stdio::null()).stderr(Stdio::null()).status(); }
             return Ok(());
         }
-        if !s.intact() { return Err(format!("{} does not hold project {}'s data", s.stored().root.display(), s.id)); }
+        if !s.intact() { return Err(format!("{} does not hold Briefsafe {}'s data", s.stored().root.display(), s.id)); }
         let image = host_image().ok_or("no container image for this distribution")?;
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("no home folder")?;
         for dir in ["cache/tmp", CLAUDE_DIR, "home"] { crate::beneath::mkdir(&s.stored().root, Path::new(dir)).map_err(|e| format!("{dir}: {e}"))?; }
         prepare_claude(s, &home)?;
         programs_bin(s, &home)?;
-        // Without it the project opens all the same, only with no browser of its own.
+        // Without it the Briefsafe opens all the same, only with no browser of its own.
         let at = display_dir(s);
         let display = crate::vault::private_dir(&at);
-        if let Err(e) = &display { crate::log::warn("session", "no display for the project", e, &[("project", s.id.clone())]); }
-        // The plugins' marketplaces, as the person's own list names them (the project's copy is its agents' to change).
+        if let Err(e) = &display { crate::log::warn("session", "no display for the Briefsafe", e, &[("briefsafe", s.id.clone())]); }
+        // The plugins' marketplaces, as the person's own list names them (the Briefsafe's copy is its agents' to change).
         let mut read = programs.to_vec();
         // The folders of the agent add-ons' programs (a file in ~/.local/bin itself is mounted on its own, run_args).
         // Not one run_args mounts anyway (~/.cargo/bin...): podman refuses a place mounted twice.
@@ -397,7 +397,7 @@ pub fn start(s: &Stub, programs: &[PathBuf]) -> Result<(), String> {
         }
         // A container left from before (stopped) is made again with today's mounts.
         let _ = Command::new("podman").args(["rm", "-f", "--ignore", &name(s)]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-        // What is mounted inside the project's home is made there first, by the person: podman would make the folders
+        // What is mounted inside the Briefsafe's home is made there first, by the person: podman would make the folders
         // on the way as another user, and the agents could not write their own settings there (~/.codex).
         // (A vault's home is not mounted: nothing to make there.)
         for p in read.iter().chain([home.join(".claude/plugins/cache"), home.join(".rustup"), home.join(".cargo/bin"), home.join(".local/bin"), s.folder.clone(), s.open_at.clone()].iter()).filter(|_| !s.vault) {
@@ -427,7 +427,7 @@ fn manifest_and_plugins(loc: &Path) -> Vec<PathBuf> {
     std::iter::once(manifest).chain(plugins).collect()
 }
 
-/// Stops and removes the project's container. An error is told: the project is not taken for closed while it runs.
+/// Stops and removes the Briefsafe's container. An error is told: the Briefsafe is not taken for closed while it runs.
 pub fn stop(s: &Stub) -> Result<(), String> {
     locked(s, || {
         let out = Command::new("podman").args(["rm", "-f", "--ignore", "-t", "5", &name(s)]).stdout(Stdio::null()).output().map_err(|e| format!("podman: {e}"))?;
@@ -435,8 +435,8 @@ pub fn stop(s: &Stub) -> Result<(), String> {
     })
 }
 
-/// After a crash or a restart: a project left open without its container, or a container left without its open
-/// project, is closed. Where projects are not isolated (no podman), an open link is left as it is.
+/// After a crash or a restart: a Briefsafe left open without its container, or a container left without its open
+/// Briefsafe, is closed. Where Briefsafes are not isolated (no podman), an open link is left as it is.
 /// The host's open link is there (whether or not what it leads to is ready).
 fn fs_link(s: &Stub) -> bool { std::fs::symlink_metadata(&s.open_at).is_ok_and(|m| m.file_type().is_symlink()) }
 
@@ -456,12 +456,12 @@ pub fn reconcile(host: &Data) {
         if gone && (!s.vault || crate::vault::unmount(&s).is_ok()) {
             let _ = crate::roots::close_plain(&s);
             let _ = note_isolated(&s, false);
-            crate::log::decide("session", "project closed", "left open without its container", &[("project", s.id.clone())]);
+            crate::log::decide("session", "Briefsafe closed", "left open without its container", &[("briefsafe", s.id.clone())]);
         }
         if !fs_link(&s) { let _ = note_isolated(&s, false); }
-        // A vault left open by a crash, its project not open (or just closed above): closed.
+        // A vault left open by a crash, its Briefsafe not open (or just closed above): closed.
         if s.vault && !s.open() { let _ = crate::vault::unmount(&s); }
-        if runs && !open { let _ = stop(&s); crate::log::decide("session", "project container stopped", "left running without its open project", &[("project", s.id.clone())]); }
+        if runs && !open { let _ = stop(&s); crate::log::decide("session", "Briefsafe container stopped", "left running without its open Briefsafe", &[("briefsafe", s.id.clone())]); }
         Ok(())
       });
     }
@@ -478,7 +478,7 @@ fn which(program: &str) -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(program)).find(|f| f.is_file()))
 }
 
-/// A program run in the project's container, as a tab runs it: with a terminal, in `cwd`. The variables named in
+/// A program run in the Briefsafe's container, as a tab runs it: with a terminal, in `cwd`. The variables named in
 /// `pass` go in with the values podman itself has, so none of them (a token) shows on a command line.
 pub fn exec_args(s: &Stub, cwd: &Path, pass: &[String], program: &str, args: &[String]) -> Vec<String> {
     // No detach keys: Ctrl-P belongs to the agent. The program notes its process number in the container, so the tab
@@ -491,7 +491,7 @@ pub fn exec_args(s: &Stub, cwd: &Path, pass: &[String], program: &str, args: &[S
     a
 }
 
-/// Old conversations' clean-up for a project's data (what the host does for its own at start), run where the project's
+/// Old conversations' clean-up for a Briefsafe's data (what the host does for its own at start), run where the Briefsafe's
 /// agents run: in its container, never by a host program walking folders they can change. In the background.
 pub fn tidy(s: &Stub, isolated: bool) {
     let mut c = if isolated {
@@ -507,27 +507,27 @@ pub fn tidy(s: &Stub, isolated: bool) {
     let _ = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
-/// An add-on agent's settings folder for a project's tab (`CODEX_HOME` and where), made in the project's data: in its
-/// container (from the add-on's files and the project's own home, so its login is the project's), or without one by
+/// An add-on agent's settings folder for a Briefsafe's tab (`CODEX_HOME` and where), made in the Briefsafe's data: in its
+/// container (from the add-on's files and the Briefsafe's own home, so its login is the Briefsafe's), or without one by
 /// the host's `whaybench` on the open place.
 pub fn agent_home(s: &Stub, isolated: bool, agent: &crate::agents::Agent) -> Result<Option<(String, String)>, String> {
     // Named by the host from the add-on, never taken from what the program in there prints.
     let Some(var) = agent.home_var() else { return Ok(None) };
     let id = agent.id.as_str();
     if !isolated {
-        // No container: the agents run as the person anyway; the host's add-on makes the folder in the project's data.
+        // No container: the agents run as the person anyway; the host's add-on makes the folder in the Briefsafe's data.
         let own = crate::paths::own_exe().map_err(|e| e.to_string())?;
         agent.prepare(&s.open_at, &own.with_file_name("whaybench")).map_err(|e| e.to_string())?;
         return Ok(Some((var.to_string(), s.open_at.join(id).to_string_lossy().to_string())));
     }
     let out = Command::new("podman").args(["exec", &name(s), "whaybench", "agent-home", id]).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
     if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().to_string()); }
-    // Where `prepare` makes it in the project's data (its data folder is the open place there).
+    // Where `prepare` makes it in the Briefsafe's data (its data folder is the open place there).
     Ok(Some((var.to_string(), s.open_at.join(id).to_string_lossy().to_string())))
 }
 
-/// podman's arguments for signing an add-on agent in inside the project's container (`Agent::login`), its settings
-/// folder the project's: the login is the project's own. A copy of the person's would not do: these logins renew
+/// podman's arguments for signing an add-on agent in inside the Briefsafe's container (`Agent::login`), its settings
+/// folder the Briefsafe's: the login is the Briefsafe's own. A copy of the person's would not do: these logins renew
 /// themselves by a key used once, so two copies sign each other out.
 pub fn login_args(s: &Stub, agent: &crate::agents::Agent) -> Result<Vec<String>, String> {
     let (var, folder) = agent_home(s, true, agent)?.ok_or("the add-on names no settings folder")?;
@@ -538,13 +538,13 @@ pub fn login_args(s: &Stub, agent: &crate::agents::Agent) -> Result<Vec<String>,
     Ok(a)
 }
 
-/// Runs `program` with `args` in the project's running container, as its agents run there; waits for it.
+/// Runs `program` with `args` in the Briefsafe's running container, as its agents run there; waits for it.
 pub fn run(s: &Stub, program: &str, args: &[String]) -> Result<(), String> {
     let out = Command::new("podman").args(["exec", &name(s), program]).args(args).stdin(Stdio::null()).output().map_err(|e| format!("podman: {e}"))?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
-/// podman's arguments for a viewer (`less` on a log) in the project's container, on the terminal that runs podman.
+/// podman's arguments for a viewer (`less` on a log) in the Briefsafe's container, on the terminal that runs podman.
 pub fn view_args(s: &Stub, argv: &[String]) -> Vec<String> {
     let mut a: Vec<String> = ["exec", "-it", "--detach-keys=", "-e", "TERM"].map(String::from).into();
     a.push(name(s));
@@ -552,82 +552,82 @@ pub fn view_args(s: &Stub, argv: &[String]) -> Vec<String> {
     a
 }
 
-/// Runs `work` with the project's container paused, if it runs (a snapshot of one moment).
+/// Runs `work` with the Briefsafe's container paused, if it runs (a snapshot of one moment).
 pub fn paused<T>(s: &Stub, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     let podman = |what: &str| Command::new("podman").args([what, &name(s)]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|x| x.success());
     let runs = running(s);
     // Not paused, not taken: a snapshot of files being written is not one moment.
-    if runs && !podman("pause") { return Err(format!("the project's container could not be paused (podman pause {}): no snapshot taken", name(s))); }
+    if runs && !podman("pause") { return Err(format!("the Briefsafe's container could not be paused (podman pause {}): no snapshot taken", name(s))); }
     let held = runs;
     let out = work();
-    if held && !podman("unpause") { return Err(format!("the project's container stays paused: podman unpause {}", name(s))); }
+    if held && !podman("unpause") { return Err(format!("the Briefsafe's container stays paused: podman unpause {}", name(s))); }
     out
 }
 
-/// Shows the project's browser (started when it does not run); why not, in words for the person.
+/// Shows the Briefsafe's browser (started when it does not run); why not, in words for the person.
 pub fn show_browser(s: &Stub) -> Result<(), String> {
     let out = Command::new("podman").args(["exec", &name(s), "whaybench-view", "browser"]).stdin(Stdio::null()).output().map_err(|e| format!("podman: {e}"))?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
-/// Asks the project's browser to end, so it writes its tabs and sign-ins before its container stops; bounded.
+/// Asks the Briefsafe's browser to end, so it writes its tabs and sign-ins before its container stops; bounded.
 pub fn end_browser(s: &Stub) {
     if !running(s) { return; }
     let _ = Command::new("timeout").args(["8", "podman", "exec", &name(s), "whaybench-view", "browser", "end"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
-/// Lets a project's container go on if it was left paused (a snapshot stopped half way).
+/// Lets a Briefsafe's container go on if it was left paused (a snapshot stopped half way).
 pub fn unpause(s: &Stub) {
     if status(s).as_deref() == Some("paused") { let _ = Command::new("podman").args(["unpause", &name(s)]).stdout(Stdio::null()).stderr(Stdio::null()).status(); }
 }
 
-/// Ends a tab's agent in the project's container (the tab closed).
+/// Ends a tab's agent in the Briefsafe's container (the tab closed).
 pub fn hang_up(s: &Stub, tab: &str) {
     if crate::map::safe_id(tab).is_err() { return; }
-    // Waited for, five seconds at most: the agent writes what it has as it ends, before its project closes under it.
+    // Waited for, five seconds at most: the agent writes what it has as it ends, before its Briefsafe closes under it.
     let script = format!("p=$(cat /tmp/whaybench-tab-{tab}.pid 2>/dev/null) && kill -HUP \"$p\" && i=0; while [ $i -lt 50 ] && kill -0 \"$p\" 2>/dev/null; do sleep 0.1; i=$((i+1)); done; rm -f /tmp/whaybench-tab-{tab}.pid");
     // Bounded here too: what is in there (the pid file) is the agents' to change, a pipe there would hold `cat`.
     let _ = Command::new("timeout").args(["8", "podman", "exec", &name(s), "sh", "-c", &script]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
-/// Where a tab's agent runs (spec 3.22): a project's conversation only in the project's container. Without
-/// isolation on this computer the project runs as before; otherwise a project not open, or whose container cannot
+/// Where a tab's agent runs (spec 3.22): a Briefsafe's conversation only in the Briefsafe's container. Without
+/// isolation on this computer the Briefsafe runs as before; otherwise a Briefsafe not open, or whose container cannot
 /// start, gets no tab rather than an agent on the host.
 #[derive(Debug, PartialEq)]
 pub enum Place { Host, Container, Refused(String) }
 
-pub fn place_for(project: Option<&Stub>, isolation: bool, open: bool, runs: bool, start: impl FnOnce() -> Result<(), String>) -> Place {
-    let Some(s) = project else { return Place::Host };
-    if !isolation { return if open { Place::Host } else { Place::Refused(format!("project {} is not open", s.id)) }; }
-    if !open { return Place::Refused(format!("project {} is not open: open it first", s.id)); }
+pub fn place_for(briefsafe: Option<&Stub>, isolation: bool, open: bool, runs: bool, start: impl FnOnce() -> Result<(), String>) -> Place {
+    let Some(s) = briefsafe else { return Place::Host };
+    if !isolation { return if open { Place::Host } else { Place::Refused(format!("Briefsafe {} is not open", s.id)) }; }
+    if !open { return Place::Refused(format!("Briefsafe {} is not open: open it first", s.id)); }
     if runs { return Place::Container; }
-    match start() { Ok(()) => Place::Container, Err(e) => Place::Refused(format!("project {}'s container did not start: {e}", s.id)) }
+    match start() { Ok(()) => Place::Container, Err(e) => Place::Refused(format!("Briefsafe {}'s container did not start: {e}", s.id)) }
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_persons_plugins_come_in_and_the_projects_own_stay() {
+    fn the_persons_plugins_come_in_and_the_briefsafes_own_stay() {
         let mut own = serde_json::json!({"enabledPlugins": {"a@m": false, "mine@m": true}, "model": "x"});
         let host = serde_json::json!({"enabledPlugins": {"a@m": true, "b@m": true}, "theme": "dark"});
         assert!(merge_keys(&mut own, &host, &["enabledPlugins", "extraKnownMarketplaces"], true));
-        assert_eq!(own, serde_json::json!({"enabledPlugins": {"a@m": false, "b@m": true, "mine@m": true}, "model": "x"}), "the project's own off stays, a new one comes");
+        assert_eq!(own, serde_json::json!({"enabledPlugins": {"a@m": false, "b@m": true, "mine@m": true}, "model": "x"}), "the Briefsafe's own off stays, a new one comes");
         assert!(!merge_keys(&mut own, &host, &["enabledPlugins"], true), "nothing new the second time");
         let mut own = serde_json::json!({"plugins": {"p@m": [{"scope": "user", "installPath": "/cache/m/p/1.0"}, {"scope": "project", "installPath": "/cache/m/p/1.0", "projectPath": "/w"}, {"scope": "project", "installPath": "/w/own", "projectPath": "/w"}]}});
         let host = serde_json::json!({"plugins": {"p@m": [{"scope": "user", "installPath": "/cache/m/p/1.1"}]}});
         assert!(merge_installs(&mut own, &host, "plugins", Path::new("/cache")).0);
-        assert_eq!(own["plugins"]["p@m"], serde_json::json!([{"scope": "user", "installPath": "/cache/m/p/1.1"}, {"scope": "project", "installPath": "/w/own", "projectPath": "/w"}]), "older copies of the person's go, the project's own stays");
+        assert_eq!(own["plugins"]["p@m"], serde_json::json!([{"scope": "user", "installPath": "/cache/m/p/1.1"}, {"scope": "project", "installPath": "/w/own", "projectPath": "/w"}]), "older copies of the person's go, the Briefsafe's own stays");
         let mut own = serde_json::json!({"enabledPlugins": {"a@m": false, "b@m": true}});
         let seen = serde_json::json!({"enabledPlugins": {"a@m": false, "b@m": false}});
         let host = serde_json::json!({"enabledPlugins": {"a@m": true, "b@m": true, "c@m": true}});
         assert!(follow_person(&mut own, &host, &seen, "enabledPlugins"));
-        assert_eq!(own["enabledPlugins"], serde_json::json!({"a@m": true, "b@m": true, "c@m": true}), "the person's turning on follows where the project left it as it was");
+        assert_eq!(own["enabledPlugins"], serde_json::json!({"a@m": true, "b@m": true, "c@m": true}), "the person's turning on follows where the Briefsafe left it as it was");
         let mut own = serde_json::json!({"enabledPlugins": {"a@m": false}});
-        assert!(!follow_person(&mut own, &serde_json::json!({"enabledPlugins": {"a@m": true}}), &serde_json::json!({"enabledPlugins": {"a@m": true}}), "enabledPlugins"), "the project's own off stays");
+        assert!(!follow_person(&mut own, &serde_json::json!({"enabledPlugins": {"a@m": true}}), &serde_json::json!({"enabledPlugins": {"a@m": true}}), "enabledPlugins"), "the Briefsafe's own off stays");
         let mut own = serde_json::json!({"plugins": {"gone@m": [{"scope": "user", "installPath": "/cache/m/gone/1"}], "own@m": [{"scope": "user", "installPath": "/w/own"}]}});
         let (_, removed) = merge_installs(&mut own, &serde_json::json!({"plugins": {}}), "plugins", Path::new("/cache"));
         assert_eq!(removed, vec!["gone@m".to_string()]);
-        assert!(own["plugins"].get("gone@m").is_none() && own["plugins"].get("own@m").is_some(), "the person's removed one goes, the project's own stays");
+        assert!(own["plugins"].get("gone@m").is_none() && own["plugins"].get("own@m").is_some(), "the person's removed one goes, the Briefsafe's own stays");
         let mut m = serde_json::json!({"mine": 1, "m": {"old": true}});
         assert!(merge_top(&mut m, &serde_json::json!({"m": {"new": true}}), &["m"]));
         assert_eq!(m, serde_json::json!({"mine": 1, "m": {"new": true}}));
@@ -645,7 +645,7 @@ mod tests {
     }
 
     #[test]
-    fn the_container_gets_the_project_and_read_only_programs_but_no_host_data() {
+    fn the_container_gets_the_briefsafe_and_read_only_programs_but_no_host_data() {
         let host = Data::new(PathBuf::from("/h/.local/share/whaybench"));
         let s = Stub::new(&host, "up", "Up", Path::new("/w/up"));
         let a = run_args(&s, "img:1", Path::new("/h"), &[], None).join(" ");
@@ -667,7 +667,7 @@ mod tests {
         assert!(a.contains("--cap-drop=ALL") && a.contains("--security-opt=no-new-privileges"));
         assert!(!a.contains("/h/.local/lib") && a.contains(":/h/.local/bin:ro"), "only the agents' program links");
         let other = Stub::new(&Data::new(PathBuf::from("/h2/whaybench")), "up", "Up", Path::new("/w/up"));
-        assert_ne!(name(&s), name(&other), "another data folder's project of the same id");
+        assert_ne!(name(&s), name(&other), "another data folder's Briefsafe of the same id");
     }
 
     #[test]
@@ -688,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn a_projects_conversation_runs_only_in_its_container() {
+    fn a_briefsafes_conversation_runs_only_in_its_container() {
         let s = Stub::new(&Data::new(PathBuf::from("/h")), "up", "Up", Path::new("/w/up"));
         let never = || -> Result<(), String> { panic!("not started") };
         assert_eq!(place_for(None, true, false, false, never), Place::Host);

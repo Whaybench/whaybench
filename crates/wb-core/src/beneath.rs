@@ -1,5 +1,5 @@
-//! Files in an open Briefsafe project's data root (`<host data>/cache/open/<id>`), as host programs touch them (spec
-//! 3.22). The project's agents can put anything there: links to the host's files, named pipes, files of any size.
+//! Files in an open Briefsafe's data root (`<host data>/cache/open/<id>`), as host programs touch them (spec
+//! 3.22). The Briefsafe's agents can put anything there: links to the host's files, named pipes, files of any size.
 //! So everything is opened beneath the root (openat2), never through a link, without blocking, and read only up to a
 //! limit; a write makes a new file of its own and renames it into place.
 use std::{
@@ -10,15 +10,15 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-/// What host programs read from a project at most, per file.
+/// What host programs read from a Briefsafe at most, per file.
 pub const READ_LIMIT: u64 = 4 << 20;
 
-/// What host programs list of a project's folder at most.
+/// What host programs list of a Briefsafe's folder at most.
 pub const LIST_LIMIT: usize = 10_000;
 
-/// The open project root `path` is in, and the path below it; None for a path in no project's open place.
+/// The open Briefsafe root `path` is in, and the path below it; None for a path in no Briefsafe's open place.
 pub fn split(path: &Path) -> Option<(PathBuf, PathBuf)> {
-    // The outermost: a `cache/open/<x>` the agents made inside a project's data is a folder of that project, not a root
+    // The outermost: a `cache/open/<x>` the agents made inside a Briefsafe's data is a folder of that Briefsafe, not a root
     // of its own (its `<x>` could be their link to anywhere).
     let root = path.ancestors().filter(|a| a.parent().is_some_and(|p| p.ends_with("cache/open"))).last()?;
     Some((root.to_path_buf(), path.strip_prefix(root).ok()?.to_path_buf()))
@@ -26,7 +26,7 @@ pub fn split(path: &Path) -> Option<(PathBuf, PathBuf)> {
 
 fn c(path: &Path) -> io::Result<CString> { CString::new(path.as_os_str().as_bytes()).map_err(|e| Error::new(ErrorKind::InvalidInput, e)) }
 
-/// The root itself is the host's own link to where the project's data rests: it is followed, nothing below it is.
+/// The root itself is the host's own link to where the Briefsafe's data rests: it is followed, nothing below it is.
 fn root_fd(root: &Path) -> io::Result<OwnedFd> {
     // Safety: a plain open; the descriptor is owned right away.
     let fd = unsafe { libc::open(c(root)?.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
@@ -175,7 +175,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn nothing_beneath_a_project_root_leads_out_of_it_or_blocks() {
+    fn nothing_beneath_a_briefsafe_root_leads_out_of_it_or_blocks() {
         let base = std::env::temp_dir().join(format!("wb-beneath-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let (rest, outside) = (base.join("rest"), base.join("outside"));
@@ -187,7 +187,7 @@ mod tests {
         std::os::unix::fs::symlink(&rest, &root).unwrap();
         assert_eq!(split(&root.join("sessions/a.json")), Some((root.clone(), PathBuf::from("sessions/a.json"))));
         assert_eq!(split(&base.join("host/sessions/a.json")), None);
-        assert_eq!(split(&root.join("cache/open/x/id_rsa")), Some((root.clone(), PathBuf::from("cache/open/x/id_rsa"))), "a nested open place is the project's own folder");
+        assert_eq!(split(&root.join("cache/open/x/id_rsa")), Some((root.clone(), PathBuf::from("cache/open/x/id_rsa"))), "a nested open place is the Briefsafe's own folder");
 
         fs::write(rest.join("cache/ctl/a.json"), "{}").unwrap();
         assert_eq!(read(&root, Path::new("cache/ctl/a.json"), 10).unwrap(), b"{}");
