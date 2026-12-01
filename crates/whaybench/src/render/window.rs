@@ -130,7 +130,7 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
             state.redraw = true;
             record::detail("screen", "window focus", &[("focused", focused.to_string())]);
             state.host_focused = focused;
-            if !focused { state.release_keys(); }
+            if !focused { state.release_keys(); state.close_popups(); }
             // Back from the desktop: what was copied there comes in, where the desktop cannot be watched.
             if focused { state.clip.read_once(); }
         }

@@ -534,7 +534,13 @@ impl App {
         if self.grabbed_popups.is_empty() { return; }
         let under = self.surface_under(pos).map(|h| h.0);
         if under.is_some_and(|s| self.grabbed_popups.iter().any(|p| p.wl_surface() == &s)) { return; }
-        for p in self.grabbed_popups.drain(..).rev() { p.send_popup_done(); }
+        self.close_popups();
+    }
+
+    /// Closes the open menus, newest first: also when the window loses the focus, since a press in another window
+    /// of the desktop never comes here.
+    pub fn close_popups(&mut self) {
+        for p in self.grabbed_popups.drain(..).rev() { if p.alive() { p.send_popup_done(); } }
         let _ = self.display_handle.flush_clients();
     }
 

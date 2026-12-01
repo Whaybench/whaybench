@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- An open menu (such as the answer panel's right-click menu) closes when Whaybench's window loses the focus; a press
+  in another window of the desktop left it on the screen.
+- Answer panel: an answered question card no longer stays in memory.
 - Answer panel: a question card taller than its room shows its scrollbar all the time, not only while the
   pointer moves.
 - Answer panel: a long choice on a question card wraps in a narrow panel rather than being cut at the right edge.
