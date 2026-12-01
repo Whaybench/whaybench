@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-01
+
 ### Changed
 - Projects are now called Briefsafes everywhere: the panel, its messages, the agents' instructions and the documents.
   The command `whaybench-project` is now `whaybench-briefsafe`, the data folder `projects/` is `briefsafes/` and the
