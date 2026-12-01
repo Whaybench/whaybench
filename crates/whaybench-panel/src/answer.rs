@@ -162,6 +162,7 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     if question {
         // Each question: its options (one or, with multiSelect, several) and a line for another answer.
         let mut asked: Vec<(String, Vec<(gtk::CheckButton, String)>, gtk::Entry)> = Vec::new();
+        let mut several: Vec<gtk::CheckButton> = Vec::new();
         for q in ask["input"]["questions"].as_array().into_iter().flatten() {
             let text = q["question"].as_str().unwrap_or("").to_string();
             if let Some(h) = q["header"].as_str() { let l = wrapping(h); l.add_css_class("dim"); l.add_css_class("small"); card.append(&l); }
@@ -173,7 +174,8 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
                 b.set_child(Some(&wrapping(&label)));
                 b.update_property(&[gtk::accessible::Property::Label(&label)]);
                 if let Some(t) = o["description"].as_str() { b.set_tooltip_text(Some(t)); }
-                if q["multiSelect"] != true && let Some((first, _)) = options.first() { b.set_group(Some(first)); }
+                if q["multiSelect"] == true { several.push(b.clone()); }
+                else if let Some((first, _)) = options.first() { b.set_group(Some(first)); }
                 card.append(&b);
                 options.push((b, label));
             }
@@ -182,6 +184,7 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
             card.append(&other);
             asked.push((text, options, other));
         }
+        let lines: Vec<gtk::Entry> = asked.iter().map(|a| a.2.clone()).collect();
         let send = button(wb_core::i18n::t("ask-send"));
         {
             let (d, sid, id, done) = (d.clone(), sid.clone(), id.clone(), done.clone());
@@ -204,16 +207,19 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
             });
         }
         buttons.append(&send);
-        // Enter on an option or in the line for another answer sends, as in the terminal; on a button it presses that button.
+        // Enter in the line for another answer sends through the line's own activate, which comes after the input
+        // method has put in the letter being composed; a key caught before it would send the text without that letter.
+        for other in &lines { let send = send.clone(); other.connect_activate(move |_| send.emit_clicked()); }
+        // Enter on an option sends, as in the terminal: a single choice takes the option, several send what is checked
+        // (an option unchecked on purpose stays so); on a button it presses that button.
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         {
             let (send, card) = (send.clone(), card.clone());
             keys.connect_key_pressed(move |_, key, _, _| {
                 if !matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter) { return gtk::glib::Propagation::Proceed; }
-                let Some(focus) = card.root().and_then(|r| r.focus()) else { return gtk::glib::Propagation::Proceed };
-                if let Ok(b) = focus.clone().downcast::<gtk::CheckButton>() { b.set_active(true); }
-                else if focus.ancestor(gtk::Entry::static_type()).is_none() { return gtk::glib::Propagation::Proceed; }
+                let Some(Ok(b)) = card.root().and_then(|r| r.focus()).map(|f| f.downcast::<gtk::CheckButton>()) else { return gtk::glib::Propagation::Proceed };
+                if !several.contains(&b) { b.set_active(true); }
                 send.emit_clicked();
                 gtk::glib::Propagation::Stop
             });
