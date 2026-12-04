@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.6] - 2026-12-04
+
 ### Added
 - Whaybench → About → Contact Whaybench: a new mail to support@dataocyan.com with the version and system filled in,
   in the mail service the browser panel uses, else in Gmail. The address is in the README too.
