@@ -212,7 +212,7 @@ fn read_in_time(data: &Path, id: &str, word: &str) -> bool {
 /// Which of a session's asks a moment takes away. Claude Code shows its own dialog beside the card and does not tell
 /// the hook when the person answers there, so what is left is cleared when it can no longer be answered.
 pub enum Clear<'a> {
-    /// The main turn ended (stopped, or idle after an interrupt or a denial): its own asks. A held-back Codex question
+    /// The main turn ended (stopped, interrupted, or idle after an interrupt or a denial): its own asks. A held-back Codex question
     /// waits past it (Codex ends its turn right after holding it), and so does a subagent's ask.
     TurnEnded,
     /// A new prompt: the held-back questions too; a subagent may still wait.

@@ -129,7 +129,8 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
         // What is answered elsewhere goes from the panel: a call that ran, what a turn left, all at a prompt, start or end.
         "UserPromptSubmit" => crate::ask::clear_session(data, sid, crate::ask::Clear::Prompt),
         "SessionStart" | "SessionEnd" => crate::ask::clear_session(data, sid, crate::ask::Clear::All),
-        // Idle after an interrupt or a denial in the terminal: no Stop comes.
+        // A turn stopped (Esc, a denial in the terminal), or idle after one where no Interrupt came: no Stop comes.
+        "Interrupt" => crate::ask::clear_session(data, sid, crate::ask::Clear::TurnEnded),
         "Notification" if event["notification_type"] == "idle_prompt" => crate::ask::clear_session(data, sid, crate::ask::Clear::TurnEnded),
         "SubagentStop" => if let Some(agent) = event["agent_id"].as_str() { crate::ask::clear_session(data, sid, crate::ask::Clear::Subagent(agent)); },
         // A call allowed in the terminal that failed.
@@ -935,6 +936,18 @@ mod tests {
         assert_eq!(after(Some("auth_success")), "working", "signing in asks nothing");
         assert_eq!(after(Some("agent_completed")), "working");
         assert_eq!(after(Some("idle_prompt")), "done", "idle settles a turn that ended without a stop");
+        run(dir.path(), &a, &ev("s", "UserPromptSubmit", json!({"prompt": "go"}))).unwrap();
+        // The turn's own card goes with it; a held-back question and a subagent's card wait on.
+        let cards = [("s-1-1-1", json!({})), ("s-1-1-2", json!({"via": "prompt"})), ("s-1-1-3", json!({"subagent": "a1"}))];
+        for (id, more) in &cards {
+            let mut r = json!({"id": id, "session": "s"});
+            r.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            write_json(&crate::ask::request_file(dir.path(), id), &r).unwrap();
+        }
+        run(dir.path(), &a, &ev("s", "Interrupt", json!({"source": "user", "reason": "stop", "via": "terminal"}))).unwrap();
+        let left: Vec<bool> = cards.iter().map(|(id, _)| crate::ask::request_file(dir.path(), id).exists()).collect();
+        assert_eq!(left, [false, true, true], "Esc takes the turn's card away, not a held question or a subagent's");
+        assert_eq!(crate::sessions::state_of(&d, "s").unwrap(), "done", "Esc settles the turn at once: the input panel's text goes in");
     }
 
     #[test]

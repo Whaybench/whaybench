@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in the mail service the browser panel uses, else in Gmail. The address is in the README too.
 
 ### Fixed
+- A turn stopped with Esc is settled at once: text sent from the input panel goes in then, not a minute later, and
+  the turn's permission and question cards leave the answer panel.
 - An open menu (such as the answer panel's right-click menu) closes when Whaybench's window loses the focus; a press
   in another window of the desktop left it on the screen.
 - Answer panel: an answered question card no longer stays in memory.
