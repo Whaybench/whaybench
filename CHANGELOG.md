@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.7] - 2026-12-06
+
 ### Fixed
 - A panel's right-click menu no longer has WebKit's Back, Forward, Stop and Reload, which moved in the page's own
   history, not the answer panel's; a right-click on nothing opens no menu. Copy Link with Highlight on a selection
