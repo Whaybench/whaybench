@@ -460,21 +460,24 @@ pub fn ago(ms: i64) -> String {
 pub fn cut(t: &str, n: usize) -> String { t.chars().take(n).collect() }
 
 /// WebKit's own right-click menu in the program's language (its Korean leaves some items in English), without the
-/// page history (Back, Forward, Stop, Reload): a panel's page is not browsed, and the answer panel has its own Back and
-/// Forward. A press on nothing (no selection, link, image or field) leaves no item, and then no menu opens.
+/// page history (Back, Forward, Stop, Reload), in every panel: the answer panel has its own Back and Forward, and a web
+/// page followed in the view panel has no way back but its own links. A press on nothing (no selection, link, image or
+/// field) leaves no item, and then no menu opens.
 pub fn web_menu_in_language(web: &webkit6::WebView) {
     use webkit6::{ContextMenuAction as A, ContextMenuItem, prelude::*};
     web.connect_context_menu(|_, menu, _| {
         for item in menu.items() {
             if matches!(item.stock_action(), A::GoBack | A::GoForward | A::Stop | A::Reload) { menu.remove(&item); }
         }
-        for (i, item) in menu.items().into_iter().enumerate() {
+        let items = menu.items();
+        for (i, item) in items.iter().enumerate() {
             let key = match item.stock_action() {
                 A::Copy => "web-copy", A::Cut => "web-cut", A::Paste => "web-paste", A::SelectAll => "web-select-all",
                 A::OpenLink => "web-open-link", A::CopyLinkToClipboard => "web-copy-link",
                 A::CopyImageToClipboard => "web-copy-image", A::CopyImageUrlToClipboard => "web-copy-image-address",
-                // WebKit gives Copy Link with Highlight no action of its own; the panels add no item, so it is that one.
-                A::Custom => "web-copy-link-highlight",
+                // WebKit gives Copy Link with Highlight no action of its own, and puts it right after Copy; other
+                // items without one (a PDF's zoom and pages) keep WebKit's label.
+                A::Custom if i > 0 && items[i - 1].stock_action() == A::Copy => "web-copy-link-highlight",
                 _ => continue,
             };
             let label = wb_core::i18n::t(key);
@@ -485,7 +488,7 @@ pub fn web_menu_in_language(web: &webkit6::WebView) {
                 (A::Custom, None) => continue,
                 (stock, _) => ContextMenuItem::from_stock_action_with_label(stock, label),
             };
-            menu.remove(&item);
+            menu.remove(item);
             menu.insert(&new, i as i32);
         }
         // true: no menu at all, rather than an empty one.
