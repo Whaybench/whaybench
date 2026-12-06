@@ -459,22 +459,37 @@ pub fn ago(ms: i64) -> String {
 
 pub fn cut(t: &str, n: usize) -> String { t.chars().take(n).collect() }
 
-/// WebKit's own right-click menu in the program's language: its Korean leaves Back, Forward and Stop in English.
+/// WebKit's own right-click menu in the program's language (its Korean leaves some items in English), without the
+/// page history (Back, Forward, Stop, Reload): a panel's page is not browsed, and the answer panel has its own Back and
+/// Forward. A press on nothing (no selection, link, image or field) leaves no item, and then no menu opens.
 pub fn web_menu_in_language(web: &webkit6::WebView) {
     use webkit6::{ContextMenuAction as A, ContextMenuItem, prelude::*};
     web.connect_context_menu(|_, menu, _| {
+        for item in menu.items() {
+            if matches!(item.stock_action(), A::GoBack | A::GoForward | A::Stop | A::Reload) { menu.remove(&item); }
+        }
         for (i, item) in menu.items().into_iter().enumerate() {
             let key = match item.stock_action() {
-                A::GoBack => "web-back", A::GoForward => "web-forward", A::Stop => "web-stop", A::Reload => "web-reload",
                 A::Copy => "web-copy", A::Cut => "web-cut", A::Paste => "web-paste", A::SelectAll => "web-select-all",
                 A::OpenLink => "web-open-link", A::CopyLinkToClipboard => "web-copy-link",
                 A::CopyImageToClipboard => "web-copy-image", A::CopyImageUrlToClipboard => "web-copy-image-address",
+                // WebKit gives Copy Link with Highlight no action of its own; the panels add no item, so it is that one.
+                A::Custom => "web-copy-link-highlight",
                 _ => continue,
             };
+            let label = wb_core::i18n::t(key);
+            // A custom item is made again on its own action, which still does what WebKit's item did (WebKit's own
+            // items carry no action target).
+            let new = match (item.stock_action(), item.gaction()) {
+                (A::Custom, Some(action)) => ContextMenuItem::from_gaction(&action, label, None),
+                (A::Custom, None) => continue,
+                (stock, _) => ContextMenuItem::from_stock_action_with_label(stock, label),
+            };
             menu.remove(&item);
-            menu.insert(&ContextMenuItem::from_stock_action_with_label(item.stock_action(), wb_core::i18n::t(key)), i as i32);
+            menu.insert(&new, i as i32);
         }
-        false
+        // true: no menu at all, rather than an empty one.
+        menu.items().iter().all(|i| i.is_separator())
     });
 }
 
