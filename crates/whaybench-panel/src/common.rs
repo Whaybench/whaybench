@@ -494,6 +494,18 @@ pub fn web_menu_in_language(web: &webkit6::WebView) {
         // true: no menu at all, rather than an empty one.
         menu.items().iter().all(|i| i.is_separator())
     });
+    // WebKit keeps a closed menu's surface until the next menu opens, and WSLg shows a surface until it is gone: the
+    // menu stayed on the screen after it closed. Once closed, its surface is let go (made again if it opens again).
+    web.connect_context_menu_dismissed(|web| {
+        let web = web.clone();
+        glib::idle_add_local_once(move || {
+            let mut child = web.first_child();
+            while let Some(c) = child {
+                if c.is::<gtk::Popover>() && !c.is_visible() { c.unrealize(); }
+                child = c.next_sibling();
+            }
+        });
+    });
 }
 
 

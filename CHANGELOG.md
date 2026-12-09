@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- A panel's right-click menu, once closed, no longer stays on the screen of a panel moved out onto the WSLg desktop.
+
 ## [0.10.7] - 2026-12-06
 
 ### Fixed
