@@ -72,7 +72,8 @@ See the [agent add-on guide](../addons/agents/README.md).
 ## Trace the Codex connection
 
 Choose **Sessions → New conversation → Codex**. The relay starts Codex with `--no-daemon`; its sandbox
-and approvals are Codex's own settings. When you reopen a session, it adds `resume` and the saved session ID.
+and approvals come from `codex/config.toml` in the data folder (from `~/.codex` only the model and reasoning effort are
+copied, once), and a folder Codex has not been told to trust starts read-only. When you reopen a session, it adds `resume` and the saved session ID.
 
 For a regular tab, Whaybench sets `CODEX_HOME` to `<data>/codex`. The terminal relay, once the add-on is approved,
 merges its MCP and sandbox settings into `config.toml` and writes `hooks.json`. The add-on copies the model and

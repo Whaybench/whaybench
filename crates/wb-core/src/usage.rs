@@ -30,15 +30,16 @@ fn keep(data: &Path, sid: &str, kept: &Value) {
 }
 
 /// Codex has no status line: the last `token_count` line of its session file holds the context and the plan windows.
-/// The file is the hook's `transcript_path`, else found by the session number under `$CODEX_HOME/sessions`.
-pub fn from_codex_rollout(data: &Path, sid: &str, agent: &str, event: &Value) {
+/// The file is the hook's `transcript_path`, else found by the session number under `$CODEX_HOME/sessions`. `whole`:
+/// read all of it when its last 1 MiB has no count (at the end of a turn; after each tool the end is enough).
+pub fn from_codex_rollout(data: &Path, sid: &str, agent: &str, event: &Value, whole: bool) {
     let path = event["transcript_path"].as_str().map(PathBuf::from)
         .or_else(|| find_named(&PathBuf::from(std::env::var_os("CODEX_HOME")?).join("sessions"), &format!("-{sid}.jsonl"), 4));
     let Some(path) = path else { return };
-    // Read after every tool: the end of the file holds the last count, unless one output after it is longer.
+    // The end of the file holds the last count, unless one output after it is longer.
     let last = |text: &str| text.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .map(|v| v["payload"].clone()).find(|p| p["type"] == "token_count" && p["info"].is_object());
-    let Some(count) = tail(&path, 1 << 20).and_then(|t| last(&t)).or_else(|| last(&fs::read_to_string(&path).ok()?)) else { return };
+    let Some(count) = tail(&path, 1 << 20).and_then(|t| last(&t)).or_else(|| whole.then(|| last(&fs::read_to_string(&path).ok()?)).flatten()) else { return };
     keep(data, sid, &codex_usage(&count, agent));
 }
 
@@ -156,7 +157,7 @@ mod tests {
         let file = dir.path().join("rollout.jsonl");
         let count = json!({"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 10}, "model_context_window": 100}}});
         fs::write(&file, format!("{count}\n{{\"out\":\"{}\"}}\n", "x".repeat(2 << 20))).unwrap();
-        from_codex_rollout(dir.path(), "codex-1", "codex", &json!({"transcript_path": file}));
+        from_codex_rollout(dir.path(), "codex-1", "codex", &json!({"transcript_path": file}), true);
         let kept: Value = serde_json::from_str(&fs::read_to_string(dir.path().join("cache/usage/codex-1.json")).unwrap()).unwrap();
         assert_eq!(kept["context"].as_f64(), Some(10.0));
     }
@@ -171,7 +172,7 @@ mod tests {
             "rate_limits": {"primary": {"used_percent": 2.0, "window_minutes": 300, "resets_at": soon}, "secondary": {"used_percent": 15.0, "window_minutes": 10080, "resets_at": soon}}}});
         fs::write(&file, format!("{}\n{{\"type\":\"other\"}}\n", count)).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(3));
-        from_codex_rollout(dir.path(), "codex-1", "codex", &json!({"transcript_path": file}));
+        from_codex_rollout(dir.path(), "codex-1", "codex", &json!({"transcript_path": file}), true);
         fs::create_dir_all(dir.path().join("sessions")).unwrap();
         fs::write(dir.path().join("sessions/codex-1.json"), json!({"agent": "codex"}).to_string()).unwrap();
         let c = latest(dir.path(), Some("codex-1")).unwrap();

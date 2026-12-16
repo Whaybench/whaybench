@@ -6,8 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
-- Whaybench no longer starts Codex with `--sandbox workspace-write`: Codex's sandbox and approvals are its own
-  settings, so a choice made there is no longer overridden.
+- Whaybench no longer starts Codex with `--sandbox workspace-write`, so the sandbox and approvals set in the Codex
+  settings of Whaybench's data folder (`codex/config.toml`, not `~/.codex`) are no longer overridden. Codex itself
+  starts a folder it has not been told to trust read-only: there it asks before editing files and before Whaybench's
+  commands (`whaybench-view` and the others) write their requests, until the folder is trusted.
 
 ### Fixed
 - Codex's context and plan usage are read after each tool it runs, so they change while it works, not only when its

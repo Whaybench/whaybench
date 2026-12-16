@@ -110,7 +110,7 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
     let tool = event["tool_name"].as_str().unwrap_or("");
     // Codex writes its numbers after each reply of the model: read after each tool too, they change while it works.
     if matches!(name, "Stop" | "PostToolUse") && a.name != crate::agents::CLAUDE && crate::agents::load(data, a.name).is_ok_and(|g| g.usage.as_deref() == Some("codex-rollout")) {
-        crate::usage::from_codex_rollout(data, sid, a.name, event);
+        crate::usage::from_codex_rollout(data, sid, a.name, event, name == "Stop");
     }
     match name {
         "Stop" => {

@@ -554,12 +554,12 @@ mod tests {
     }
 
     #[test]
-    fn codex_arguments_keep_the_sandbox_and_resume_natively() -> Result<()> {
+    fn codex_arguments_leave_the_sandbox_to_codex_and_resume_natively() -> Result<()> {
         let dir = tempfile::tempdir()?;
         with_addons(dir.path());
         let codex = load(dir.path(), "codex")?;
         let a = codex.args(&["--resume".into(), "sid".into()]);
-        assert_eq!(a, ["--no-daemon", "resume", "sid"], "the permissions are Codex's own settings'");
+        assert_eq!(a, ["--no-daemon", "resume", "sid"], "the sandbox is Codex's own setting");
         assert_eq!(codex.args(&[]).len(), 1);
         assert!(!a.iter().any(|s| s.contains("bypass")));
         let filled = codex.fill_args(vec![r#"{"allow":["read_file({exe}-view)","write_file({data}/view)"],"run":"{addon}/x"}"#.into(), "sid".into()], Path::new("/b/whaybench"), Path::new("/d"), Path::new("/a/codex"))?;

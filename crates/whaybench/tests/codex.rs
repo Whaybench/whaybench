@@ -131,3 +131,16 @@ fn startup_and_every_prompt_provide_localized_map_instructions() {
         }
     }
 }
+
+#[test]
+fn codex_usage_is_read_after_each_tool() {
+    let dir = scratch();
+    let data = dir.path();
+    let rollout = data.join("rollout.jsonl");
+    fs::write(&rollout, json!({"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 30}, "model_context_window": 100}}}).to_string() + "\n").unwrap();
+    let mut tool = event("PostToolUse");
+    tool["tool_name"] = json!("shell");
+    tool["transcript_path"] = json!(rollout);
+    adapter(data, &["hook", "codex"], Some(&tool), "en");
+    assert_eq!(read(data.join("cache/usage/codex-map-test.json"))["context"], json!(30.0), "not only at the end of the turn");
+}
