@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.9] - 2026-12-17
+
 ### Changed
 - Whaybench no longer starts Codex with `--sandbox workspace-write`, so the sandbox and approvals set in the Codex
   settings of Whaybench's data folder (`codex/config.toml`, not `~/.codex`) are no longer overridden. Codex itself
