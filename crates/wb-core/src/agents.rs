@@ -559,8 +559,8 @@ mod tests {
         with_addons(dir.path());
         let codex = load(dir.path(), "codex")?;
         let a = codex.args(&["--resume".into(), "sid".into()]);
-        assert_eq!(a, ["--no-daemon", "--sandbox", "workspace-write", "resume", "sid"]);
-        assert_eq!(codex.args(&[]).len(), 3);
+        assert_eq!(a, ["--no-daemon", "resume", "sid"], "the permissions are Codex's own settings'");
+        assert_eq!(codex.args(&[]).len(), 1);
         assert!(!a.iter().any(|s| s.contains("bypass")));
         let filled = codex.fill_args(vec![r#"{"allow":["read_file({exe}-view)","write_file({data}/view)"],"run":"{addon}/x"}"#.into(), "sid".into()], Path::new("/b/whaybench"), Path::new("/d"), Path::new("/a/codex"))?;
         assert_eq!(filled, [r#"{"allow":["read_file(/b/whaybench-view)","write_file(/d/view)"],"run":"/a/codex/x"}"#, "sid"], "an argument names this install's paths");

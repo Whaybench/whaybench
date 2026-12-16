@@ -1,7 +1,7 @@
 {
   "name": "Codex",
   "command": "codex",
-  "args": ["--no-daemon", "--sandbox", "workspace-write"],
+  "args": ["--no-daemon"],
   "resume": ["resume", "{session}"],
   "prompt": ["{prompt}"],
   "home": {

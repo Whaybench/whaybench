@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Whaybench no longer starts Codex with `--sandbox workspace-write`: Codex's sandbox and approvals are its own
+  settings, so a choice made there is no longer overridden.
+
+### Fixed
+- Codex's context and plan usage are read after each tool it runs, so they change while it works, not only when its
+  turn ends.
+
 ## [0.10.8] - 2026-12-10
 
 ### Fixed

@@ -108,14 +108,15 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
         _ => None,
     };
     let tool = event["tool_name"].as_str().unwrap_or("");
+    // Codex writes its numbers after each reply of the model: read after each tool too, they change while it works.
+    if matches!(name, "Stop" | "PostToolUse") && a.name != crate::agents::CLAUDE && crate::agents::load(data, a.name).is_ok_and(|g| g.usage.as_deref() == Some("codex-rollout")) {
+        crate::usage::from_codex_rollout(data, sid, a.name, event);
+    }
     match name {
         "Stop" => {
             crate::ask::clear_session(data, sid, crate::ask::Clear::TurnEnded);
             stop(data, a, sid, event, &mut record)?;
             session_record::state(data, sid, state, note)?;
-            if a.name != crate::agents::CLAUDE && crate::agents::load(data, a.name).is_ok_and(|g| g.usage.as_deref() == Some("codex-rollout")) {
-                crate::usage::from_codex_rollout(data, sid, a.name, event);
-            }
         }
         // Codex's question cannot be answered from a hook: the answer panel shows it and sends the answer as a prompt.
         "PreToolUse" if a.inside && tool == "request_user_input" => if let Some(reason) = crate::ask::hold(data, sid, a.name, event)? {

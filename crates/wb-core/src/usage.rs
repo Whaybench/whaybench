@@ -34,10 +34,23 @@ fn keep(data: &Path, sid: &str, kept: &Value) {
 pub fn from_codex_rollout(data: &Path, sid: &str, agent: &str, event: &Value) {
     let path = event["transcript_path"].as_str().map(PathBuf::from)
         .or_else(|| find_named(&PathBuf::from(std::env::var_os("CODEX_HOME")?).join("sessions"), &format!("-{sid}.jsonl"), 4));
-    let Some(text) = path.and_then(|p| fs::read_to_string(p).ok()) else { return };
-    let Some(count) = text.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .map(|v| v["payload"].clone()).find(|p| p["type"] == "token_count" && p["info"].is_object()) else { return };
+    let Some(path) = path else { return };
+    // Read after every tool: the end of the file holds the last count, unless one output after it is longer.
+    let last = |text: &str| text.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .map(|v| v["payload"].clone()).find(|p| p["type"] == "token_count" && p["info"].is_object());
+    let Some(count) = tail(&path, 1 << 20).and_then(|t| last(&t)).or_else(|| last(&fs::read_to_string(&path).ok()?)) else { return };
     keep(data, sid, &codex_usage(&count, agent));
+}
+
+/// The last `bytes` of a file as text; a line cut at the start does not parse and is passed over.
+fn tail(path: &Path, bytes: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(bytes))).ok()?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 fn codex_usage(count: &Value, agent: &str) -> Value {
@@ -135,6 +148,17 @@ mod tests {
         fs::write(dir.path().join("sessions/agy-1.json"), r#"{"agent":"antigravity"}"#).unwrap();
         assert_eq!(latest(dir.path(), Some("agy-1")).unwrap()["five_hour"]["used"].as_f64(), Some(31.0));
         assert_eq!(latest(dir.path(), Some("claude-1")).unwrap()["five_hour"]["used"].as_f64(), Some(70.0), "Claude Code's own, not Antigravity's newer one");
+    }
+
+    #[test]
+    fn a_codex_count_before_a_long_output_is_still_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("rollout.jsonl");
+        let count = json!({"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 10}, "model_context_window": 100}}});
+        fs::write(&file, format!("{count}\n{{\"out\":\"{}\"}}\n", "x".repeat(2 << 20))).unwrap();
+        from_codex_rollout(dir.path(), "codex-1", "codex", &json!({"transcript_path": file}));
+        let kept: Value = serde_json::from_str(&fs::read_to_string(dir.path().join("cache/usage/codex-1.json")).unwrap()).unwrap();
+        assert_eq!(kept["context"].as_f64(), Some(10.0));
     }
 
     #[test]

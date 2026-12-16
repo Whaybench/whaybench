@@ -10,7 +10,8 @@ env_vars = ["WHAYBENCH_TAB"]
 [mcp_servers.whaybench.tools.context_map]
 approval_mode = "approve"
 
-# Whaybench's commands write their requests in these folders of the data folder: whaybench-view in view and show,
+# Whaybench does not choose Codex's sandbox. In its workspace-write one, Whaybench's commands write their requests in these
+# folders of the data folder: whaybench-view in view and show,
 # whaybench-briefsafe in briefsafes, whaybench-files in node-files, whaybench ctl session type in ask (Whaybench checks and
 # delivers it: the tabs' input itself stays out of reach), whaybench record SESSION task in cache/subagents (what runs
 # for a session, shown on its line and nothing else). Only these: the rest (Codex's own settings, the add-ons, the

@@ -6,7 +6,7 @@ apart. To report a vulnerability, see the [security policy](../SECURITY.md).
 ## What Whaybench trusts
 
 Whaybench runs on your computer within the boundary of your user account, and so do the agents in its tabs. Each agent
-follows its own permission settings; Whaybench starts Codex in its `workspace-write` sandbox. Check what an agent wants
+follows its own permission settings; Whaybench does not set Codex's sandbox, so Codex uses its own settings. Check what an agent wants
 to run before you allow it.
 
 Whaybench keeps its data readable by your account only. It marks text that one conversation sends to another, and does

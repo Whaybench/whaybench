@@ -32,7 +32,7 @@ With `minisign` installed, check one of these files yourself (its `.minisig` bes
 ## What Whaybench trusts
 
 Whaybench runs on your computer within the boundary of your user account, and so do the agents in its tabs. Each agent
-follows its own permission settings; Whaybench starts Codex in its `workspace-write` sandbox.
+follows its own permission settings; Whaybench does not set Codex's sandbox, so Codex uses its own settings.
 
 Whaybench keeps its data readable by your account only, asks before an agent add-on that did not come with it, or was
 changed, first runs, and marks text that one conversation sends to another.
