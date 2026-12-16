@@ -9,7 +9,7 @@ repository.workspace = true
 wb-core.workspace = true
 serde_json.workspace = true
 libc.workspace = true
-vt100 = "0.16"
+vt100 = "0.18"
 
 [dev-dependencies]
 tempfile = "3"

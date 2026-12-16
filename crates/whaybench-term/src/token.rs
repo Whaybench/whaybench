@@ -34,7 +34,7 @@ pub fn take(program: &str) -> Result<Option<String>, String> {
         }
     }
     crate::set_raw();
-    let mut screen = vt100::Parser::new(size.ws_row, size.ws_col, 0);
+    let mut screen = vt100::Parser::new(crate::dim(size.ws_row), crate::dim(size.ws_col), 0);
     let mut buffer = vec![0u8; 65536];
     let mut input = 0;
     let mut reaped = false;

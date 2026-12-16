@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - Codex's context and plan usage are read after each tool it runs, so they change while it works, not only when its
   turn ends.
+- An agent's tab no longer closes by itself when its window is narrowed with a wide letter (Korean, Chinese,
+  Japanese) at the end of a line: the terminal relay's screen library (vt100) is updated to 0.18.
 
 ## [0.10.8] - 2026-12-10
 

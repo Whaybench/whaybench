@@ -61,6 +61,9 @@ struct Relay {
     resumed_at: Option<Instant>,
 }
 
+/// A terminal size for the screen copy: a window not sized yet reports 0, which it does not take.
+fn dim(v: u16) -> std::num::NonZeroU16 { std::num::NonZeroU16::new(v).unwrap_or(std::num::NonZeroU16::MIN) }
+
 fn size_of(fd: RawFd) -> libc::winsize {
     let mut w = libc::winsize { ws_row: 40, ws_col: 120, ws_xpixel: 0, ws_ypixel: 0 };
     unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut w) };
@@ -270,7 +273,7 @@ impl Relay {
         self.master = master;
         self.child = pid;
         self.running = true;
-        self.screen = vt100::Parser::new(size.ws_row, size.ws_col, 0);
+        self.screen = vt100::Parser::new(dim(size.ws_row), dim(size.ws_col), 0);
         self.titles = Titles::default();
         record::decide("session", "program started", "this tab's agent", &[("tab", self.tab.clone()), ("args", args.join(" "))]);
         Ok(())
@@ -305,7 +308,7 @@ impl Relay {
     fn cursor_line(&self) -> String {
         let s = self.screen.screen();
         let (row, _) = s.cursor_position();
-        s.rows(0, s.size().1).nth(row as usize).unwrap_or_default()
+        s.rows(0, s.size().1.get()).nth(row as usize).unwrap_or_default()
     }
 
     /// /exit, /quit, /background or /bg typed alone. A session the tab runs itself gets the command as typed.
@@ -559,7 +562,7 @@ impl Relay {
     fn resized(&mut self) {
         let w = size_of(0);
         if self.running { unsafe { libc::ioctl(self.master, libc::TIOCSWINSZ, &w) }; }
-        self.screen.screen_mut().set_size(w.ws_row, w.ws_col);
+        self.screen.screen_mut().set_size(dim(w.ws_row), dim(w.ws_col));
     }
 
     fn run(&mut self) {
@@ -752,7 +755,7 @@ fn main() {
     let session = attach.clone().or_else(|| resume.clone()).or_else(|| new_id.clone());
     let mut relay = Relay {
         data, tab, session, attached: attach.is_some(), master: -1, child: 0, running: false, started: Instant::now(), started_at: std::time::SystemTime::now(), hooked: false, typed_at: None,
-        screen: vt100::Parser::new(40, 120, 0), titles: Titles::default(), marks: None, waits: false, title: String::new(),
+        screen: vt100::Parser::new(dim(40), dim(120), 0), titles: Titles::default(), marks: None, waits: false, title: String::new(),
         leave_at: None, closing: false, map_from, resumed_at: None,
     };
     // Before the session is known (an add-on agent tells it with its first hook): the agent's name.
@@ -787,6 +790,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wide_letter_cut_by_a_narrower_window_does_not_stop_the_relay() {
+        // A wide letter's first half left in the last column, then the agent erases from there (vt100 0.16 panicked).
+        let mut p = vt100::Parser::new(dim(5), dim(10), 0);
+        p.process("12345678\u{AC00}".as_bytes());
+        p.screen_mut().set_size(dim(5), dim(9));
+        p.process(b"\x1b[1;9H\x1b[J\x1b[K");
+        assert_eq!(p.screen().size().1.get(), 9);
+    }
+
     #[test]
     fn an_add_on_agents_folder_has_hooks_that_name_the_program() {
         let dir = tempfile::tempdir().unwrap();
@@ -819,7 +833,7 @@ mod tests {
         assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK) }, 0);
         let mut r = Relay {
             data: data.clone(), tab: "t".into(), session: None, attached: false, master: fds[1], child: 0, running: true, started: Instant::now(), started_at: std::time::SystemTime::now(), hooked: false, typed_at: None,
-            screen: vt100::Parser::new(40, 120, 0), titles: Titles::default(), marks: Waits::new("idle", "work"), waits: false, title: String::new(),
+            screen: vt100::Parser::new(dim(40), dim(120), 0), titles: Titles::default(), marks: Waits::new("idle", "work"), waits: false, title: String::new(),
             leave_at: None, closing: false, map_from: None, resumed_at: None,
         };
         let typed = || { let mut b = [0u8; 256]; let n = unsafe { libc::read(fds[0], b.as_mut_ptr().cast(), b.len()) }; String::from_utf8_lossy(&b[..n.max(0) as usize]).to_string() };
