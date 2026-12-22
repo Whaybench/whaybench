@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- In a long conversation (a transcript of GBs, such as one with many pictures), a request from the input panel no
+  longer waits until a later turn: the end of a turn reads at most the last 64 MB of the transcript, so it is marked
+  done in time.
+
 ### Security
 - serde_json is updated to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659).
 

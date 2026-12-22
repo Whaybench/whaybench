@@ -338,11 +338,13 @@ pub fn whole_turn(transcript: &Path, last: &str) -> String {
         if let Some(s) = c.as_str() { return !s.starts_with('<'); }
         c.as_array().is_some_and(|x| x.iter().any(|b| b["type"] == "text") && !x.iter().any(|b| b["type"] == "tool_result"))
     };
-    // A long conversation's file runs to tens of MB: its end holds the turn, unless the turn alone is longer.
+    // A long conversation's file runs to GBs (pictures): its end holds the turn, unless the turn alone is longer. Read
+    // all of it and the hook runs out of time before the turn is marked done, and requests wait for the next turn.
+    // shortcut: a turn of over 64 MB (many pictures) gives only its last message, raise the limit if that shows.
     let parse = |text: String| -> Vec<Value> { text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect() };
     let mut rows = parse(crate::paths::read_tail(transcript, 2 * 1024 * 1024).unwrap_or_default());
-    if !rows.iter().any(asked) { rows = parse(fs::read_to_string(transcript).unwrap_or_default()); }
-    let start = rows.iter().rposition(asked).unwrap_or(0);
+    if !rows.iter().any(asked) { rows = parse(crate::paths::read_tail(transcript, 64 * 1024 * 1024).unwrap_or_default()); }
+    let Some(start) = rows.iter().rposition(asked) else { return String::new() };
     let parts: Vec<String> = rows[(start + 1).min(rows.len())..].iter().filter(|d| d["type"] == "assistant")
         .filter_map(|d| d["message"]["content"].as_array().map(|c| c.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<String>().trim().to_string()))
         .filter(|t| !t.is_empty()).collect();
@@ -716,6 +718,20 @@ mod tests {
         let mut e = json!({"session_id": sid, "hook_event_name": name, "cwd": "/w"});
         for (k, v) in extra.as_object().unwrap() { e[k] = v.clone(); }
         e
+    }
+
+    #[test]
+    fn a_turn_past_the_last_2_mb_is_read_from_a_bounded_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("t.jsonl");
+        let row = |v: Value| v.to_string() + "\n";
+        let said = |t: &str| row(json!({"type": "assistant", "message": {"content": [{"type": "text", "text": t}]}}));
+        let picture = row(json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "x".repeat(3 << 20)}]}}));
+        let asked = row(json!({"type": "user", "message": {"content": "question"}}));
+        fs::write(&file, said("old turn") + &asked + &said("first") + &picture + &said("last")).unwrap();
+        assert_eq!(whole_turn(&file, "last"), "first\n\nlast", "the person's message is found past 2 MB");
+        fs::write(&file, said("no question in this file")).unwrap();
+        assert_eq!(whole_turn(&file, "x"), "", "none found: the caller keeps the last message");
     }
 
     #[test]
