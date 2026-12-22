@@ -62,6 +62,43 @@ pub fn draft_goes_to(begun: Option<&To>, front: Option<&To>, by_agent: bool) -> 
     if by_agent && begun.is_some() { begun } else { front }.cloned()
 }
 
+/// What this panel sent, newest last, per conversation with its Briefsafe ("" the host's): in memory only, kept when
+/// Enter is pressed, whether or not it reached the conversation. ↑ in an empty field brings it back, again ↑ an older one.
+#[derive(Default)]
+pub struct Recall { sent: std::collections::HashMap<String, (String, Vec<String>)>, at: Option<(String, usize)> }
+
+impl Recall {
+    const KEPT: usize = 20;
+
+    pub fn keep(&mut self, to: &str, briefsafe: &str, text: &str) {
+        let (_, list) = self.sent.entry(to.to_string()).or_insert_with(|| (briefsafe.to_string(), Vec::new()));
+        if list.last().map(String::as_str) != Some(text) { list.push(text.to_string()); }
+        if list.len() > Self::KEPT { list.remove(0); }
+        self.at = None;
+    }
+
+    /// ↑ (`older`) or ↓ with `shown` in the field: the text to put there, or None to leave the key to the field (it has
+    /// text the person wrote or changed).
+    pub fn step(&mut self, to: &str, shown: &str, older: bool) -> Option<String> {
+        let list = &self.sent.get(to)?.1;
+        let browsing = self.at.as_ref().filter(|(c, i)| c == to && list.get(*i).is_some_and(|t| t == shown)).map(|(_, i)| *i);
+        let i = match browsing {
+            Some(i) if older => i.saturating_sub(1),
+            Some(i) if i + 1 < list.len() => i + 1,
+            Some(_) => { self.at = None; return Some(String::new()); }
+            None if older && shown.is_empty() && !list.is_empty() => list.len() - 1,
+            None => return None,
+        };
+        self.at = Some((to.to_string(), i));
+        Some(list[i].clone())
+    }
+
+    /// A locked Briefsafe's texts go with it (spec 3.22).
+    pub fn forget_locked(&mut self, open: impl Fn(&str) -> bool) { self.sent.retain(|_, (p, _)| p.is_empty() || open(p)); }
+}
+
+fn recall_key(to: &To) -> String { match to { To::Session(s) => s.clone(), To::Tab(t) => format!("tab {t}") } }
+
 thread_local! {
     /// Writes the line under the field again (who it goes to): set by `build`.
     static REFRESH: RefCell<Option<Rc<dyn Fn()>>> = RefCell::new(None);
@@ -126,8 +163,9 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     };
 
     let sent_at: Rc<Cell<i64>> = Rc::default();
+    let recall: Rc<RefCell<Recall>> = Rc::default();
     {
-        let (d, hint, sent_at, owner, view) = (d.clone(), hint.clone(), sent_at.clone(), owner.clone(), view.clone());
+        let (d, hint, sent_at, owner, view, recall) = (d.clone(), hint.clone(), sent_at.clone(), owner.clone(), view.clone(), recall.clone());
         let target = target.clone();
         // The keys that switch the input language, as fcitx5 has them now (they are set in Settings → Input…): asked
         // again when its settings change.
@@ -149,6 +187,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
             // A draft for a Briefsafe that locked: nothing of it stays on screen (spec 3.22).
             let gone = owner.borrow().as_deref().filter(|p| !p.is_empty()).is_some_and(|p| !wb_core::roots::stubs(&d).iter().any(|s| s.id == p && s.open()));
             if gone { view.buffer().set_text(""); }
+            recall.borrow_mut().forget_locked(|p| wb_core::roots::stubs(&d).iter().any(|s| s.id == p && s.open()));
             // Just sent: "sent" for its moment, and the name asked again after (the first prompt may give one).
             if now - sent_at.get() < 1_500_000 { line.borrow_mut().0 = None; hint.set_text(wb_core::i18n::t("sent")); return; }
             let to = target();
@@ -206,9 +245,18 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     {
-        let (shift, view, d, owner) = (shift.clone(), view.clone(), d.clone(), owner.clone());
+        let (shift, view, d, owner, recall) = (shift.clone(), view.clone(), d.clone(), owner.clone(), recall.clone());
         keys.connect_key_pressed(move |_, key, _, mods| {
             if matches!(key, gdk::Key::Shift_L | gdk::Key::Shift_R) { shift.set(true); }
+            if matches!(key, gdk::Key::Up | gdk::Key::Down) && mods.is_empty() {
+                let buffer = view.buffer();
+                let shown = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+                let Some(to) = target() else { return glib::Propagation::Proceed };
+                let Some(text) = recall.borrow_mut().step(&recall_key(&to), &shown, key == gdk::Key::Up) else { return glib::Propagation::Proceed };
+                buffer.set_text(&text);
+                buffer.place_cursor(&buffer.end_iter());
+                return glib::Propagation::Stop;
+            }
             if !matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) { return glib::Propagation::Proceed; }
             if mods.contains(gdk::ModifierType::SHIFT_MASK) || shift.get() {
                 view.buffer().insert_at_cursor("\n");
@@ -220,6 +268,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
             // Typed for a Briefsafe's conversation, it goes to no other place's (host text may go anywhere: spec 3.22).
             let here = to.as_ref().and_then(|t| t.briefsafe(&d)).unwrap_or_default();
             if owner.borrow().as_ref().is_some_and(|o| !o.is_empty() && *o != here) { status::say(&d, wb_core::i18n::t("briefsafe-draft-stays"), 8); return glib::Propagation::Stop; }
+            if let Some(t) = to.as_ref().filter(|t| route(&text, Some(t)) != Route::Nothing) { recall.borrow_mut().keep(&recall_key(t), &here, &text); }
             match (route(&text, to.as_ref()), to) {
                 (Route::Typed, Some(To::Session(id))) => {
                     ctl(&d, vec!["--data-dir".into(), d.root.to_string_lossy().to_string(), "session".into(), "type".into(), id, text]);
@@ -257,6 +306,28 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sent_texts_come_back_with_up_per_conversation() {
+        let mut r = Recall::default();
+        r.keep("a", "", "one");
+        r.keep("a", "", "two");
+        r.keep("b", "", "other");
+        assert_eq!(r.step("a", "", true).as_deref(), Some("two"), "the last one sent there");
+        assert_eq!(r.step("a", "two", true).as_deref(), Some("one"));
+        assert_eq!(r.step("a", "one", true).as_deref(), Some("one"), "stays at the oldest");
+        assert_eq!(r.step("a", "one", false).as_deref(), Some("two"));
+        assert_eq!(r.step("a", "two", false).as_deref(), Some(""), "past the newest: an empty field");
+        assert_eq!(r.step("a", "my own text", true), None, "a field the person wrote in keeps its keys");
+        r.step("a", "", true);
+        assert_eq!(r.step("a", "two changed", true), None, "nor once a recalled text is changed");
+        assert_eq!(r.step("c", "", true), None);
+        for i in 0..25 { r.keep("a", "", &i.to_string()); }
+        assert_eq!(r.sent["a"].1.len(), 20);
+        r.keep("p", "vault", "secret");
+        r.forget_locked(|_| false);
+        assert!(r.step("p", "", true).is_none() && r.step("b", "", true).is_some(), "a locked Briefsafe's go, the host's stay");
+    }
+
     #[test]
     fn where_a_text_goes() {
         let (s, t) = (To::Session("s".into()), To::Tab("t".into()));

@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The input panel remembers the last 20 texts sent to each conversation, from the moment Enter is pressed, also
+  when one did not reach it: ↑ in an empty field brings back the last one, again ↑ an older one, ↓ a newer one. They
+  are kept in memory only, and a Briefsafe's go when it locks.
+
 ### Fixed
 - In a long conversation (a transcript of GBs, such as one with many pictures), a request from the input panel no
   longer waits until a later turn: the end of a turn reads at most the last 64 MB of the transcript, so it is marked
