@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.10] - 2026-12-23
+
 ### Added
 - The input panel remembers the last 20 texts sent to each conversation, from the moment Enter is pressed, also
   when one did not reach it: ↑ in an empty field brings back the last one, again ↑ an older one, ↓ a newer one. They
