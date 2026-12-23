@@ -335,7 +335,8 @@ pub fn whole_turn(transcript: &Path, last: &str) -> String {
     let asked = |d: &Value| {
         let c = &d["message"]["content"];
         if d["type"] != "user" || d["isMeta"] == true { return false; }
-        if let Some(s) = c.as_str() { return !s.starts_with('<'); }
+        // A slash command the person gave is written as `<command-name>/…`: it begins a turn too.
+        if let Some(s) = c.as_str() { return !s.starts_with('<') || s.contains("<command-name>"); }
         c.as_array().is_some_and(|x| x.iter().any(|b| b["type"] == "text") && !x.iter().any(|b| b["type"] == "tool_result"))
     };
     // A long conversation's file runs to GBs (pictures): its end holds the turn, unless the turn alone is longer. Read
@@ -730,6 +731,9 @@ mod tests {
         let asked = row(json!({"type": "user", "message": {"content": "question"}}));
         fs::write(&file, said("old turn") + &asked + &said("first") + &picture + &said("last")).unwrap();
         assert_eq!(whole_turn(&file, "last"), "first\n\nlast", "the person's message is found past 2 MB");
+        let command = row(json!({"type": "user", "message": {"content": "<command-name>/review</command-name>"}}));
+        fs::write(&file, said("old turn") + &command + &said("first") + &said("last")).unwrap();
+        assert_eq!(whole_turn(&file, "last"), "first\n\nlast", "a turn begun with a slash command");
         fs::write(&file, said("no question in this file")).unwrap();
         assert_eq!(whole_turn(&file, "x"), "", "none found: the caller keeps the last message");
     }

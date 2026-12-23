@@ -93,6 +93,14 @@ impl Recall {
         Some(list[i].clone())
     }
 
+    /// The texts kept under `from` (a tab) go to the front of `to`'s (the conversation it made).
+    pub fn adopt(&mut self, from: &str, to: &str) {
+        let Some((briefsafe, mut moved)) = self.sent.remove(from) else { return };
+        let (_, list) = self.sent.entry(to.to_string()).or_insert_with(|| (briefsafe, Vec::new()));
+        moved.append(list);
+        *list = moved.split_off(moved.len().saturating_sub(Self::KEPT));
+    }
+
     /// A locked Briefsafe's texts go with it (spec 3.22).
     pub fn forget_locked(&mut self, open: impl Fn(&str) -> bool) { self.sent.retain(|_, (p, _)| p.is_empty() || open(p)); }
 }
@@ -245,16 +253,31 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     {
-        let (shift, view, d, owner, recall) = (shift.clone(), view.clone(), d.clone(), owner.clone(), recall.clone());
+        let (shift, view, d, owner, goes, recall) = (shift.clone(), view.clone(), d.clone(), owner.clone(), goes.clone(), recall.clone());
         keys.connect_key_pressed(move |_, key, _, mods| {
             if matches!(key, gdk::Key::Shift_L | gdk::Key::Shift_R) { shift.set(true); }
-            if matches!(key, gdk::Key::Up | gdk::Key::Down) && mods.is_empty() {
-                let buffer = view.buffer();
+            // Caps Lock is a modifier too: only the keys a person holds count.
+            let held = gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK;
+            let up = key == gdk::Key::Up;
+            let buffer = view.buffer();
+            // Within a text of several lines the arrows move between its lines; only from its first (↑) or last (↓) one on.
+            let line = buffer.iter_at_mark(&buffer.get_insert()).line();
+            if matches!(key, gdk::Key::Up | gdk::Key::Down) && !mods.intersects(held) && (if up { line == 0 } else { line + 1 == buffer.line_count() }) {
                 let shown = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
                 let Some(to) = target() else { return glib::Propagation::Proceed };
-                let Some(text) = recall.borrow_mut().step(&recall_key(&to), &shown, key == gdk::Key::Up) else { return glib::Propagation::Proceed };
+                // A tab's first prompt made its conversation: what was sent to the tab is the conversation's.
+                if let To::Session(s) = &to && let Some(t) = sessions::open_tabs(&d).into_iter().find(|o| o.session.as_ref() == Some(s)) {
+                    recall.borrow_mut().adopt(&recall_key(&To::Tab(t.tab)), s);
+                }
+                let Some(text) = recall.borrow_mut().step(&recall_key(&to), &shown, up) else { return glib::Propagation::Proceed };
                 buffer.set_text(&text);
                 buffer.place_cursor(&buffer.end_iter());
+                // Changing the text empties the field for a moment, and the draft would take the conversation in front:
+                // a recalled text is the conversation's it was sent to, and of its Briefsafe (spec 3.22).
+                if !text.is_empty() {
+                    *owner.borrow_mut() = Some(to.briefsafe(&d).unwrap_or_default());
+                    *goes.borrow_mut() = Some(to);
+                }
                 return glib::Propagation::Stop;
             }
             if !matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) { return glib::Propagation::Proceed; }
@@ -323,6 +346,10 @@ mod tests {
         assert_eq!(r.step("c", "", true), None);
         for i in 0..25 { r.keep("a", "", &i.to_string()); }
         assert_eq!(r.sent["a"].1.len(), 20);
+        r.keep("tab t", "", "first");
+        r.keep("s", "", "second");
+        r.adopt("tab t", "s");
+        assert_eq!((r.step("s", "", true).as_deref(), r.step("s", "second", true).as_deref()), (Some("second"), Some("first")), "a tab's first prompt is its conversation's");
         r.keep("p", "vault", "secret");
         r.forget_locked(|_| false);
         assert!(r.step("p", "", true).is_none() && r.step("b", "", true).is_some(), "a locked Briefsafe's go, the host's stay");
