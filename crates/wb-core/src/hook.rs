@@ -77,7 +77,9 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
         "Notification" | "SubagentStart" | "SubagentStop" => ("", None),
         // A session can end mid-turn: no Stop comes, so the end settles it.
         "SessionEnd" => ("done", Some("ended")),
+        // Compacted in the middle of a turn, the turn goes on; by the person's /compact, it had ended before.
         "PreCompact" => ("", None),
+        "SessionStart" if event["source"] == "compact" => ("", None),
         _ => ("done", None),
     };
     // A background subagent's tool call after the turn ended is the subagent's, not a new turn: the session stays
@@ -1145,8 +1147,10 @@ mod tests {
         assert_eq!(crate::prompt::asked(&reply).as_deref(), Some("B, \"now\""), "listed by the person's words");
         prompt("t1", "and one more thing");
         prompt("t1", &reply);
-        run(dir.path(), &a, &ev("s", "SessionStart", json!({"source": "compact"}))).unwrap();
+        let compacted = || { run(dir.path(), &a, &ev("s", "SessionStart", json!({"source": "compact"}))).unwrap(); crate::sessions::state_of(&d, "s") };
+        assert_eq!(compacted().as_deref(), Some("working"), "the turn goes on");
         run(dir.path(), &a, &ev("s", "Stop", json!({"turn_id": "t1", "last_assistant_message": "done"}))).unwrap();
+        assert_eq!(compacted().as_deref(), Some("done"), "none was running");
         assert_eq!(cards().iter().map(|r| r["item"].clone()).collect::<Vec<_>>(), c[1..].iter().map(|r| r["item"].clone()).collect::<Vec<_>>());
         assert_eq!(read_json(&dir.path().join("answers/s.json"), Value::Null).unwrap()["prompt"], "and one more thing", "the answer is not the turn's question");
         // Another conversation's words are not held up by these cards, and leave them for the person.

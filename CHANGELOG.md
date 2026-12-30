@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- A conversation compacted in the middle of a turn no longer shows as done while the agent works on: what waited for the
+  turn's end went in early.
+
 ## [0.10.11] - 2026-12-31
 
 ### Added
