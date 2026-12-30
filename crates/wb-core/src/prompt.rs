@@ -18,9 +18,16 @@ fn unwrapped(p: &str) -> Option<String> {
     Some(format!("{} {} {}", &p[..start], inner, after).split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
+/// What the person answered to Codex's questions, without the form it is sent in.
+fn answers(p: &str) -> Option<String> {
+    let all: Vec<String> = crate::ask::async_answers(p).into_iter().map(|(_, a)| a).collect();
+    (!all.is_empty()).then(|| all.join(", "))
+}
+
 /// The answer panel's line for a prompt: a task's summary, a subagent's report, pasted text, the name of a
 /// request of Whaybench's. Anything else, a person's own '[Bug] ...' too, stays as it is.
 pub fn label(p: &str) -> String {
+    if let Some(a) = answers(p) { return a; }
     if let Some(n) = inside(p, "task-notification") {
         let tag = |t: &str| n.find(&format!("<{t}>")).and_then(|i| inside(&n[i..], t)).unwrap_or("").trim();
         // The task by its name, the quoted part of 'Background command "build" completed (exit code 0)', and how
@@ -49,6 +56,7 @@ pub fn typed_by_agent(p: &str) -> Option<(&str, &str)> {
 /// own doing, sent for them), long or short (pasted, it is looked at without its wrapping); None for a command, a
 /// task's notice, a subagent's report or other bracketed text.
 pub fn asked(p: &str) -> Option<String> {
+    if let Some(a) = answers(p) { return Some(a); }
     let t = p.trim_start();
     if inside(t, "task-notification").is_some() || inside(t, "agent-message").is_some() { return None; }
     let text = unwrapped(p).unwrap_or_else(|| p.split_whitespace().collect::<Vec<_>>().join(" "));

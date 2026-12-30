@@ -122,13 +122,20 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
         "PreToolUse" if a.inside && tool == "request_user_input" => if let Some(reason) = crate::ask::hold(data, sid, a.name, event)? {
             return Ok(json!({"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "deny", "permissionDecisionReason": reason}}));
         },
+        // Asked while it works on: the terminal shows it as well. (Codex may put its namespace before the name.)
+        "PreToolUse" if a.inside && tool.ends_with(crate::ask::ASYNC) => crate::ask::beside_terminal(data, sid, a.name, event)?,
         // The answer panel answers; nothing from it in time and the agent asks in the terminal.
         "PermissionRequest" if a.inside => if let Some(out) = crate::ask::wait(data, sid, a.name, event)? {
             session_record::state(data, sid, "working", None)?;
             return Ok(out);
         },
         // What is answered elsewhere goes from the panel: a call that ran, what a turn left, all at a prompt, start or end.
-        "UserPromptSubmit" => crate::ask::clear_session(data, sid, crate::ask::Clear::Prompt),
+        "UserPromptSubmit" => match crate::ask::async_answers(prompt.unwrap_or("")) {
+            answers if !answers.is_empty() => crate::ask::clear_answered(data, sid, &answers),
+            _ => crate::ask::clear_session(data, sid, crate::ask::Clear::Prompt(&event["turn_id"])),
+        },
+        // Compacted, in the middle of a turn too: what was asked is still asked.
+        "SessionStart" if event["source"] == "compact" => {}
         "SessionStart" | "SessionEnd" => crate::ask::clear_session(data, sid, crate::ask::Clear::All),
         // A turn stopped (Esc, a denial in the terminal), or idle after one where no Interrupt came: no Stop comes.
         "Interrupt" => crate::ask::clear_session(data, sid, crate::ask::Clear::TurnEnded),
@@ -1102,6 +1109,45 @@ mod tests {
         assert!(crate::hook::fork_in(dir.path(), "d", &json!({"transcript_path": t})).is_none());
         fs::write(&t, format!("{}\n", json!({"type": "session_meta", "payload": {"id": "other", "forked_from_id": "p"}}))).unwrap();
         assert!(crate::hook::fork_in(dir.path(), "e", &json!({"transcript_path": t})).is_none(), "metadata of another session");
+    }
+
+    #[test]
+    fn codex_questions_asked_while_it_works_have_a_card_each() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = Agent { name: "codex", tab: None, inside: true };
+        let d = crate::paths::Data::new(dir.path().to_path_buf());
+        crate::addons::install_bundled(&d);
+        let prompt = |turn: &str, p: &str| { run(dir.path(), &a, &ev("s", "UserPromptSubmit", json!({"prompt": p, "turn_id": turn}))).unwrap(); };
+        let ask = |call: &str, tool: &str| run(dir.path(), &a, &ev("s", "PreToolUse", json!({"tool_name": tool, "tool_use_id": call, "turn_id": "t1",
+            "tool_input": {"questions": [{"title": "Which $one?", "options": ["A", "B"]}, {"title": "Anything else?"}]}}))).unwrap();
+        let cards = || crate::ask::pending(dir.path());
+        prompt("t1", "go");
+        ask("c0", "request_user_input_async");
+        assert!(cards().is_empty(), "no answer panel: the terminal alone asks");
+        crate::ask::panel_alive(&d);
+        let out = ask("c1", "request_user_input_async");
+        assert!(out["hookSpecificOutput"]["permissionDecision"].is_null(), "not held back: {out}");
+        assert_eq!(crate::sessions::state_of(&d, "s").as_deref(), Some("working"), "it works on");
+        // Cards come in the order asked, by the clock.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        ask("c2", "message_user__request_user_input_async");
+        let c = cards();
+        assert_eq!(c.len(), 4, "one a question");
+        assert_eq!(c[0]["input"]["questions"][0], json!({"question": "Which $one?", "options": [{"label": "A"}, {"label": "B"}]}));
+        assert_eq!(c[1]["input"]["questions"][0]["options"], json!([]), "one answered in words only");
+        assert_eq!(c[1]["item"], r#"["request_user_input_async","c1",1]"#);
+        // Answered, here or in the terminal: that card goes, the others stay, also when the person writes more, at a
+        // compaction and at the turn's end.
+        let reply = crate::ask::async_reply(c[0]["item"].as_str().unwrap(), "Which $one?", "B, \"now\"");
+        assert_eq!(reply, "<send_user_message_question_reply>\n[{\"answer\":\"B, \\\"now\\\"\",\"question\":\"Which \\u0024one?\",\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"c1\\\",0]\"}]\n</send_user_message_question_reply>");
+        assert_eq!(crate::prompt::asked(&reply).as_deref(), Some("B, \"now\""), "listed by the person's words");
+        prompt("t1", &reply);
+        prompt("t1", "and one more thing");
+        run(dir.path(), &a, &ev("s", "SessionStart", json!({"source": "compact"}))).unwrap();
+        run(dir.path(), &a, &ev("s", "Stop", json!({"turn_id": "t1", "last_assistant_message": "done"}))).unwrap();
+        assert_eq!(cards().iter().map(|r| r["item"].clone()).collect::<Vec<_>>(), c[1..].iter().map(|r| r["item"].clone()).collect::<Vec<_>>());
+        prompt("t2", "something new");
+        assert!(cards().is_empty(), "a new turn leaves the old questions behind");
     }
 
     #[test]

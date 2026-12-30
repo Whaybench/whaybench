@@ -189,6 +189,8 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
         let send = button(wb_core::i18n::t("ask-send"));
         {
             let (d, sid, id, done) = (d.clone(), sid.clone(), id.clone(), done.clone());
+            // Codex's own number of a question it asked while it works on.
+            let item = ask["item"].as_str().map(String::from);
             send.connect_clicked(move |_| {
                 let answers: Vec<(String, String)> = asked.iter().map(|(q, options, other)| {
                     let typed = other.text().trim().to_string();
@@ -198,7 +200,11 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
                 // Every question needs an answer.
                 if answers.iter().any(|(_, a)| a.is_empty()) { return; }
                 if by_prompt {
-                    if !sessions::queue_prompt(&d, &sid, &wb_core::ask::reply_prompt(&answers)) { status::say(&d, wb_core::i18n::t("ask-not-sent"), 8); return; }
+                    let sent = match (&item, answers.first()) {
+                        (Some(item), Some((q, a))) => sessions::queue_answer(&d, &sid, &wb_core::ask::async_reply(item, q, a)),
+                        _ => sessions::queue_prompt(&d, &sid, &wb_core::ask::reply_prompt(&answers)),
+                    };
+                    if !sent { status::say(&d, wb_core::i18n::t("ask-not-sent"), 8); return; }
                     wb_core::ask::clear_in(&d, &id);
                 } else {
                     let map: serde_json::Map<String, Value> = answers.into_iter().map(|(q, a)| (q, json!(a))).collect();
@@ -248,7 +254,8 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
             buttons.append(&b);
         }
     }
-    // A held-back question has no terminal ask to fall back on: it is only closed.
+    // A held-back question has no terminal ask to fall back on, and one asked beside the terminal's stays there: the
+    // card is only closed.
     let last = button(wb_core::i18n::t(if by_prompt { "ask-close" } else { "ask-terminal" }));
     last.add_css_class("flat");
     {
@@ -262,7 +269,11 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     card.append(&buttons);
     outer.set_visible(true);
     // The keys go to the question at once; a permission waits for a press, so a stray Enter allows nothing.
-    if question && let Some(first) = card.observe_children().into_iter().flatten().filter_map(|c| c.downcast::<gtk::CheckButton>().ok()).next() { first.grab_focus(); }
+    // A question without options: to the line for its answer.
+    if question {
+        let parts: Vec<gtk::Widget> = card.observe_children().into_iter().flatten().filter_map(|c| c.downcast::<gtk::Widget>().ok()).collect();
+        if let Some(first) = parts.iter().find(|w| w.is::<gtk::CheckButton>()).or_else(|| parts.iter().find(|w| w.is::<gtk::Entry>())) { first.grab_focus(); }
+    }
 }
 
 /// The nearest answer in the conversation: a session moved on has none of its own at first.

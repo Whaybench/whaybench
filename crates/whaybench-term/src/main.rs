@@ -508,7 +508,9 @@ impl Relay {
     /// Text the program or a panel wants typed into this session: `{"text": "...", "enter": true}`.
     fn requests(&mut self) {
         // Do not paste a queued prompt into a permission dialog or an active turn, whatever the agent. A command
-        // (/exit when the person ends the session) goes in at once: it must not wait for the turn.
+        // (/exit when the person ends the session) goes in at once: it must not wait for the turn. So does an answer to
+        // a question asked while the agent works on (`now`), but not into a permission dialog.
+        let mut working = false;
         let commands_only = {
             // A Briefsafe's Claude Code before its first hook may be at a start screen: its last state is of last time.
             let mut waiting = !wb_core::agents::other() && !self.hooked && sessions::tab_briefsafe(&self.data, &self.tab).is_some();
@@ -518,6 +520,7 @@ impl Relay {
                 // One text a turn: after one, the next waits until its turn is seen (or none comes).
                 if self.typed_at.is_some_and(|at| !turn_pending(at, &state, wb_core::clock::now_ms())) { self.typed_at = None; }
                 waiting |= state["state"] != "done" || self.typed_at.is_some();
+                working = state["state"] == "working";
             } else if self.marks.is_some() {
                 // A first prompt that came as the agent began to work waits for it too.
                 waiting |= !self.waits;
@@ -530,7 +533,8 @@ impl Relay {
             // While a held question waits for the person, another conversation's words wait too: a prompt takes it away.
             if v.as_ref().is_some_and(|v| v["other"] == true)
                 && self.session.as_ref().is_some_and(|s| wb_core::ask::held(&wb_core::roots::for_session(&self.data, s).root, s)) { continue; }
-            if commands_only && !v.as_ref().and_then(|v| v["text"].as_str()).is_some_and(|t| t.trim_start().starts_with('/')) { continue; }
+            let answer = working && v.as_ref().is_some_and(|v| v["now"] == true);
+            if commands_only && !answer && !v.as_ref().and_then(|v| v["text"].as_str()).is_some_and(|t| t.trim_start().starts_with('/')) { continue; }
             let _ = fs::remove_file(&path);
             let Some(v) = v else { continue };
             sessions::asked::note_request(&self.data, &v, self.running);
@@ -551,7 +555,8 @@ impl Relay {
                 // Claude Code reads pasted text and Enter apart only with a moment between them.
                 std::thread::sleep(Duration::from_millis(150));
                 write_all(self.master, b"\r");
-                if !text.trim_start().starts_with('/') { self.typed_at = Some(wb_core::clock::now_ms()); commands_only = true; }
+                // An answer joins the turn that runs: no turn of its own to wait for.
+                if !answer && !text.trim_start().starts_with('/') { self.typed_at = Some(wb_core::clock::now_ms()); commands_only = true; }
                 // A first prompt: no other one until its session is known, or the agent waits again. A command may start
                 // no turn, and then the agent writes nothing.
                 if self.session.is_none() && !text.trim_start().starts_with('/') { self.set_waits(false); }
@@ -823,6 +828,36 @@ mod tests {
         assert!(turn_pending(100, &st("done", 50), 200), "its hook has not come");
         assert!(!turn_pending(100, &st("working", 150), 200) && !turn_pending(100, &st("done", 180), 200), "its turn began, or is over");
         assert!(!turn_pending(100, &st("done", 50), 20_000), "no turn came of it");
+    }
+
+    #[test]
+    fn an_answer_goes_in_while_the_agent_works_but_not_into_a_dialog() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = Data::new(dir.path().to_path_buf());
+        let mut fds = [0; 2];
+        assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK) }, 0);
+        let mut r = Relay {
+            data: data.clone(), tab: "t".into(), session: Some("s".into()), attached: false, master: fds[1], child: 0, running: true, started: Instant::now(), started_at: std::time::SystemTime::now(), hooked: true, typed_at: None,
+            screen: vt100::Parser::new(dim(40), dim(120), 0), titles: Titles::default(), marks: None, waits: false, title: String::new(),
+            leave_at: None, closing: false, map_from: None, resumed_at: None,
+        };
+        let typed = || { let mut b = [0u8; 256]; let n = unsafe { libc::read(fds[0], b.as_mut_ptr().cast(), b.len()) }; String::from_utf8_lossy(&b[..n.max(0) as usize]).to_string() };
+        let state = |s: &str| { fs::create_dir_all(sessions::state_dir(&data)).unwrap(); fs::write(sessions::state_dir(&data).join("s.json"), serde_json::json!({"state": s, "at": 1}).to_string()).unwrap(); };
+        let inbox = sessions::tab_inbox(&data, "t");
+        fs::create_dir_all(&inbox).unwrap();
+        fs::write(inbox.join("1.json"), r#"{"text":"next task","enter":true,"now":false}"#).unwrap();
+        fs::write(inbox.join("2.json"), r#"{"text":"the answer","enter":true,"now":true}"#).unwrap();
+        state("waiting");
+        r.requests();
+        assert_eq!(typed(), "", "a permission is asked");
+        state("working");
+        r.requests();
+        let t = typed();
+        assert!(t.contains("the answer") && !t.contains("next task"), "{t}");
+        state("done");
+        r.requests();
+        assert!(typed().contains("next task"), "the answer began no turn to wait for");
+        unsafe { libc::close(fds[0]); libc::close(fds[1]); }
     }
 
     #[test]

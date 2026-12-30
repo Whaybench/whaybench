@@ -1,7 +1,8 @@
 //! An agent's question or permission ask, answered in the answer panel instead of the terminal. The agent's hook
 //! writes `cache/ask/<id>.json` and waits for `cache/ask/<id>.answer.json` (Claude Code and Codex
 //! permissions, Claude Code's AskUserQuestion: their PermissionRequest hook decides). Codex's request_user_input
-//! cannot be answered from a hook: it is held back and the answer goes to the session as its next prompt.
+//! cannot be answered from a hook: it is held back and the answer goes to the session as its next prompt. Its
+//! request_user_input_async asks while Codex works on: the terminal shows it too, and the answer is typed in at once.
 use std::{fs, path::{Path, PathBuf}, time::Duration};
 
 use serde_json::{Value, json};
@@ -215,8 +216,9 @@ pub enum Clear<'a> {
     /// The main turn ended (stopped, interrupted, or idle after an interrupt or a denial): its own asks. A held-back Codex question
     /// waits past it (Codex ends its turn right after holding it), and so does a subagent's ask.
     TurnEnded,
-    /// A new prompt: the held-back questions too; a subagent may still wait.
-    Prompt,
+    /// A new prompt, with its turn: the held-back questions too; a subagent may still wait, and so does a question
+    /// Codex asked in this same turn (the person wrote more while it works).
+    Prompt(&'a Value),
     /// The session starts or ends: everything.
     All,
     /// A subagent stopped: its asks.
@@ -229,7 +231,7 @@ pub fn clear_session(data: &Path, sid: &str, which: Clear) {
         let (held, sub) = (r["via"] == "prompt", !r["subagent"].is_null());
         let goes = match which {
             Clear::TurnEnded => !held && !sub,
-            Clear::Prompt => !sub,
+            Clear::Prompt(turn) => !sub && (r["item"].is_null() || r["turn"] != *turn),
             Clear::All => true,
             Clear::Subagent(a) => r["subagent"] == a,
         };
@@ -305,6 +307,52 @@ pub fn hold(data: &Path, sid: &str, agent: &str, event: &Value) -> Result<Option
     write_json(&request_file(data, &id), &json!({"id": id, "session": sid, "agent": agent, "kind": "question", "tool": event["tool_name"], "input": event["tool_input"], "at": now_ms(), "via": "prompt"}))?;
     if !read_in_time(data, &id, "") { clear(data, &id); return Ok(None); }
     Ok(Some(i18n::ai("ask-shown").to_string()))
+}
+
+/// Codex's tool that asks and works on; its name is in the id of each question.
+pub const ASYNC: &str = "request_user_input_async";
+
+/// Codex's request_user_input_async: a card for each question, beside the terminal's own list. Codex takes its list
+/// away when the turn ends; the cards stay. Without an answer panel the terminal alone asks.
+pub fn beside_terminal(data: &Path, sid: &str, agent: &str, event: &Value) -> Result<()> {
+    let Some(call) = event["tool_use_id"].as_str().filter(|_| panel_open(data)) else { return Ok(()) };
+    let at = now_ms();
+    for (i, q) in event["tool_input"]["questions"].as_array().into_iter().flatten().enumerate() {
+        let Some(title) = q["title"].as_str().filter(|t| !t.trim().is_empty()) else { continue };
+        // As the other agents' questions are written, so the panel shows them alike.
+        let options: Vec<Value> = q["options"].as_array().into_iter().flatten().map(|o| json!({"label": o})).collect();
+        let id = new_id(sid);
+        write_json(&request_file(data, &id), &json!({"id": id, "session": sid, "agent": agent, "kind": "question", "tool": ASYNC,
+            "input": {"questions": [{"question": title, "options": options}]}, "at": at + i as i64, "via": "prompt",
+            "item": json!([ASYNC, call, i]).to_string(), "turn": event["turn_id"]}))?;
+    }
+    Ok(())
+}
+
+const REPLY: (&str, &str) = ("<send_user_message_question_reply>", "</send_user_message_question_reply>");
+
+/// The answer to one such question in Codex's own form (context-fragments/src/answered_question.rs, 0.180.0), by which
+/// its terminal takes the question off its list.
+pub fn async_reply(item: &str, question: &str, answer: &str) -> String {
+    let question = question[..question.floor_char_boundary(512)].replace(['\n', '\r'], " ");
+    // Codex looks for $skill and @file in the raw text: only the person's own answer may name one.
+    let field = |v: &str| json!(v).to_string().replace('$', "\\u0024").replace('@', "\\u0040");
+    format!("{}\n[{{\"answer\":{},\"question\":{},\"questionItemId\":{}}}]\n{}", REPLY.0, json!(answer), field(&question), field(item), REPLY.1)
+}
+
+/// The questions a prompt answers in that form, sent from here or from the terminal: each one's id and answer.
+pub fn async_answers(prompt: &str) -> Vec<(String, String)> {
+    let Some(body) = prompt.trim().strip_prefix(REPLY.0).and_then(|p| p.strip_suffix(REPLY.1)) else { return Vec::new() };
+    let v: Value = serde_json::from_str(body).unwrap_or_default();
+    let one = |a: &Value| Some((a["questionItemId"].as_str()?.to_string(), a["answer"].as_str()?.to_string()));
+    match v.as_array() { Some(all) => all.iter().filter_map(one).collect(), None => one(&v).into_iter().collect() }
+}
+
+/// Takes away the cards of questions answered (`async_answers`); the session's others wait on.
+pub fn clear_answered(data: &Path, sid: &str, answers: &[(String, String)]) {
+    for r in pending(data).iter().filter(|r| r["session"] == sid && answers.iter().any(|(item, _)| r["item"] == item.as_str())) {
+        clear(data, r["id"].as_str().unwrap_or(""));
+    }
 }
 
 /// The prompt that carries a held-back question's answers.
@@ -386,7 +434,7 @@ mod tests {
         assert_eq!(pending(&root).len(), 1, "a held-back question waits without a process");
         clear_session(&root, "s2", Clear::TurnEnded);
         assert_eq!(pending(&root).len(), 1, "a turn's end leaves a held-back question");
-        clear_session(&root, "s2", Clear::Prompt);
+        clear_session(&root, "s2", Clear::Prompt(&Value::Null));
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         reader.join().unwrap();
         assert!(pending(&root).is_empty());

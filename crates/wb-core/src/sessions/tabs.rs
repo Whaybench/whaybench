@@ -12,7 +12,12 @@ pub fn request_kind(text: &str) -> String {
 
 /// Queues text for a session's tab to type in, as if typed. Only for a session running now: a request left for a
 /// stopped one would run hours later, after the work was done elsewhere. True when queued.
-pub fn queue_prompt(d: &Data, id: &str, text: &str) -> bool {
+pub fn queue_prompt(d: &Data, id: &str, text: &str) -> bool { queue(d, id, text, false) }
+
+/// `queue_prompt` for an answer the agent takes while it works: typed in without waiting for the turn's end.
+pub fn queue_answer(d: &Data, id: &str, text: &str) -> bool { queue(d, id, text, true) }
+
+fn queue(d: &Data, id: &str, text: &str, now_too: bool) -> bool {
     let now = current_id(d, id);
     // A Briefsafe's request is its text: the host's log names only that it was one.
     let kind = if crate::roots::Roots::new(d.clone()).briefsafe_of(&now).is_some() { "briefsafe".to_string() } else { request_kind(text) };
@@ -27,7 +32,7 @@ pub fn queue_prompt(d: &Data, id: &str, text: &str) -> bool {
         record::decide("request", "request not sent", "no tab shows the session", &[("session", now), ("kind", kind)]);
         return false;
     };
-    put(d, &tab, &now, kind, text, "the session is running")
+    put(d, &tab, &now, kind, text, now_too, "the session is running")
 }
 
 /// Queues an agent's first prompt for a tab that has no session yet and waits for one (`OpenTab::ready`). True when queued.
@@ -37,12 +42,12 @@ pub fn queue_first(d: &Data, tab: &str, text: &str) -> bool {
         record::decide("request", "request not sent", "the tab does not wait for a first prompt", &[("tab", tab.to_string()), ("kind", kind)]);
         return false;
     }
-    put(d, tab, "", kind, text, "the tab waits for its first prompt")
+    put(d, tab, "", kind, text, false, "the tab waits for its first prompt")
 }
 
-fn put(d: &Data, tab: &str, session: &str, kind: String, text: &str, why: &str) -> bool {
+fn put(d: &Data, tab: &str, session: &str, kind: String, text: &str, now_too: bool, why: &str) -> bool {
     let seq = SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_nanos()).unwrap_or(0);
-    if write_atomic(&tab_inbox(d, tab).join(format!("{seq}.json")), serde_json::json!({"text": text, "enter": true}).to_string()).is_err() { return false; }
+    if write_atomic(&tab_inbox(d, tab).join(format!("{seq}.json")), serde_json::json!({"text": text, "enter": true, "now": now_too}).to_string()).is_err() { return false; }
     record::decide("request", "request queued", why, &[("request", seq.to_string()), ("session", session.to_string()), ("tab", tab.to_string()), ("kind", kind), ("chars", text.chars().count().to_string())]);
     true
 }
