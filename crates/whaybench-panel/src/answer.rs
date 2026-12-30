@@ -139,32 +139,36 @@ fn button(text: &str) -> gtk::Button {
     b
 }
 
-/// Fills the card with an agent's question or permission ask (wb_core::ask); a press answers it and hides the card.
+/// The class of a line in which a letter is being composed: its text does not have that letter yet.
+const COMPOSING: &str = "composing";
+
 /// Whether the person has begun to answer on the card shown: an option taken, or something written.
 fn touched(outer: &gtk::Box) -> bool {
     outer.first_child().is_some_and(|card| card.observe_children().into_iter().flatten().any(|c| {
-        c.downcast_ref::<gtk::CheckButton>().is_some_and(|b| b.is_active()) || c.downcast_ref::<gtk::Entry>().is_some_and(|e| !e.text().is_empty())
+        c.downcast_ref::<gtk::CheckButton>().is_some_and(|b| b.is_active())
+            || c.downcast_ref::<gtk::Entry>().is_some_and(|e| !e.text().is_empty() || e.has_css_class(COMPOSING))
     }))
 }
 
 /// Whether an agent stands still for this ask; a question Codex asked while it works on (`item`) stops nothing.
 fn waits(ask: &Value) -> bool { ask["item"].is_null() }
 
-/// The card shown stays while its ask waits, so nothing begun on it is lost. A question that stops nothing and is not
-/// begun makes room for an ask an agent stands still for, and comes back after.
+/// Which ask comes first: one a hook waits on, as it runs out of time (a permission); then a question Codex stopped
+/// for; then one it asked while it works on.
+fn turn(ask: &Value) -> u8 { if ask["via"] != "prompt" { 0 } else if waits(ask) { 1 } else { 2 } }
+
+/// The card shown stays while its ask waits, so nothing begun on it is lost. One not begun makes room for an ask that
+/// comes before it (`turn`), and comes back after.
 fn stays(asks: &[Value], shown: Option<&str>, touched: impl Fn() -> bool) -> bool {
-    asks.iter().find(|a| a["id"].as_str() == shown).is_some_and(|a| waits(a) || !asks.iter().any(waits) || touched())
+    asks.iter().find(|a| a["id"].as_str() == shown).is_some_and(|a| !asks.iter().any(|b| turn(b) < turn(a)) || touched())
 }
 
-/// The next card: what an agent stands still for first, and of those alike the followed conversation's, else the oldest.
+/// The next card: by `turn`, and of those alike the followed conversation's, else the oldest.
 fn next_ask<'a>(asks: &'a [Value], mine: &[String]) -> Option<&'a Value> {
-    let first_of = |still: bool| {
-        let of = || asks.iter().filter(move |a| waits(a) == still);
-        of().find(|a| a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))).or_else(|| of().next())
-    };
-    first_of(true).or_else(|| first_of(false))
+    asks.iter().min_by_key(|a| (turn(a), !a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))))
 }
 
+/// Fills the card with an agent's question or permission ask (wb_core::ask); a press answers it and hides the card.
 fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     while let Some(c) = outer.first_child() { outer.remove(&c); }
     // A new box each time, so its Enter key goes with it.
@@ -207,6 +211,11 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
             }
             let other = gtk::Entry::new();
             other.set_placeholder_text(Some(wb_core::i18n::t("ask-other")));
+            if let Some(t) = other.delegate().and_downcast::<gtk::Text>() {
+                t.connect_preedit_changed(|t, letter| if let Some(line) = t.parent() {
+                    if letter.is_empty() { line.remove_css_class(COMPOSING) } else { line.add_css_class(COMPOSING) }
+                });
+            }
             card.append(&other);
             asked.push((text, options, other));
         }
@@ -606,14 +615,23 @@ mod tests {
 
     #[test]
     fn a_question_not_begun_makes_room_for_a_permission() {
-        let (question, permission) = (json!({"id": "q", "session": "a", "item": "i"}), json!({"id": "p", "session": "b"}));
-        let both = [question.clone(), permission.clone()];
-        assert!(!stays(&both, Some("q"), || false), "nothing begun: the permission comes");
-        assert!(stays(&both, Some("q"), || true), "what is begun is not lost");
-        assert!(stays(&both, Some("p"), || false) && stays(std::slice::from_ref(&question), Some("q"), || false));
-        assert!(!stays(&[permission], Some("q"), || true), "its ask is gone");
-        assert_eq!(next_ask(&both, &["a".to_string()]).unwrap()["id"], "p", "before the followed conversation's question");
-        assert_eq!(next_ask(&[question], &[]).unwrap()["id"], "q", "and the question comes back");
+        let permission = json!({"id": "p", "session": "b"});
+        let stopped = json!({"id": "s", "session": "a", "via": "prompt"});
+        let working = json!({"id": "w", "session": "a", "via": "prompt", "item": "i"});
+        let all = [working.clone(), stopped.clone(), permission];
+        let mine = ["a".to_string()];
+        for q in ["w", "s"] {
+            assert!(!stays(&all, Some(q), || false), "nothing begun: the permission comes");
+            assert!(stays(&all, Some(q), || true), "what is begun is not lost");
+        }
+        assert!(stays(&all, Some("p"), || false) && !stays(&all, Some("gone"), || true));
+        assert_eq!(next_ask(&all, &mine).unwrap()["id"], "p", "before the followed conversation's questions");
+        assert!(!stays(&all[..2], Some("w"), || false) && stays(&all[..2], Some("s"), || false));
+        assert_eq!(next_ask(&all[..2], &mine).unwrap()["id"], "s", "then what Codex stopped for");
+        assert_eq!(next_ask(&all[..1], &[]).unwrap()["id"], "w", "and the question comes back");
+        let other = json!({"id": "o", "session": "b", "via": "prompt"});
+        assert_eq!(next_ask(&[other.clone(), stopped.clone()], &mine).unwrap()["id"], "s", "the followed conversation's first");
+        assert_eq!(next_ask(&[other, stopped], &[]).unwrap()["id"], "o", "else the oldest");
     }
 
     #[test]
