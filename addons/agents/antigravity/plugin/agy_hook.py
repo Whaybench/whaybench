@@ -177,6 +177,27 @@ def tell_state(agent_state):
         pass
 
 
+def interrupted(status, now):
+    """The event that settles a turn stopped with Esc, or None. agy 1.6.6 runs no hook then, and Whaybench would hold
+    what is sent to the conversation for a turn that is over; its status line alone tells. A turn that ends by itself
+    has had its Stop before the line says idle, and work left in the background goes on."""
+    sid = status.get("conversation_id") or ""
+    if status.get("agent_state") != "idle" or not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+        return None
+    if status.get("task_count") or any(s.get("status") == "running" for s in status.get("subagents") or []):
+        return None
+    data = os.environ.get("WHAYBENCH_DATA_DIR") or os.path.expanduser("~/.local/share/whaybench")
+    try:
+        with open(os.path.join(data, "cache", "state", sid + ".json"), encoding="utf-8") as f:
+            kept = json.load(f)
+        # Not a turn that began after agy wrote this line (a moment for this script to start).
+        if kept.get("state") in ("working", "waiting") and kept.get("at", 0) + 200 < now * 1000:
+            return {"session_id": sid, "hook_event_name": "Interrupt"}
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return None
+
+
 def in_container():
     # A Briefsafe's container: podman's mark and the variable only that container is given (container.rs), not a
     # toolbox or distrobox, which have the mark too and the person's own agy settings.
@@ -220,6 +241,7 @@ def leave_sandbox_out(settings):
 
 
 def main():
+    started = time.time()
     if sys.argv[1:] == ["setup"]:
         setup(os.path.dirname(os.path.abspath(__file__)), os.path.expanduser("~/.gemini/antigravity-cli/settings.json"))
         return
@@ -227,6 +249,9 @@ def main():
         # agy's status line command in a Whaybench tab (agent.json): the line Whaybench prints is shown under agy's own.
         status = json.load(sys.stdin)
         tell_state(status.get("agent_state"))
+        stop = interrupted(status, started)
+        if stop:
+            subprocess.run([whaybench(), "hook", AGENT], input=json.dumps(stop), capture_output=True, text=True)
         line = json.dumps(to_statusline(status, time.time()))
         run = subprocess.run([whaybench(), "statusline"], input=line, capture_output=True, text=True)
         # Nothing known yet: no line, not an empty one under agy's.

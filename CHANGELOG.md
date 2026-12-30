@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   frame. While the window is minimized, the pictures queued this way go on at about 10 a second, so an app waiting for
   their turn does not hang.
 
+### Fixed
+- Antigravity stopped with Esc no longer counts as working: agy runs no hook then, so what was sent to the conversation
+  next waited until a turn begun in its terminal ended. Its status line now settles the turn.
+
 ## [0.10.10] - 2026-12-23
 
 ### Added

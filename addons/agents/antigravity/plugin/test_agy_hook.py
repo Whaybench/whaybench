@@ -76,3 +76,19 @@ with tempfile.TemporaryDirectory() as d:
     h.setup("/p", settings)
     assert open(settings).read() == '{"model": ', "a file being written is left alone"
 print("ok 4")
+
+with tempfile.TemporaryDirectory() as d:
+    os.environ["WHAYBENCH_DATA_DIR"] = d
+    os.makedirs(os.path.join(d, "cache/state"))
+    def settles(state, at=1000, **k):
+        with open(os.path.join(d, "cache/state/c1.json"), "w") as f:
+            json.dump({"state": state, "at": at}, f)
+        return h.interrupted({"conversation_id": "c1", "agent_state": "idle", **k}, 2) is not None
+    assert h.interrupted({"conversation_id": "none", "agent_state": "idle"}, 2) is None and settles("working") and settles("waiting"), "stopped with Esc: no Stop came"
+    assert not settles("done"), "its Stop came first"
+    assert not settles("working", agent_state="tool_use"), "a dialog is open"
+    assert not settles("working", task_count=1), "a command goes on in the background"
+    assert not settles("working", subagents=[{"status": "running"}]) and settles("working", subagents=[{"status": "done"}])
+    assert not settles("working", at=1900), "a turn that began since"
+    assert h.interrupted({"conversation_id": "../c1", "agent_state": "idle"}, 2) is None
+print("ok 5")
