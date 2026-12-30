@@ -148,12 +148,15 @@ fn next_ask<'a>(asks: &'a [Value], mine: &[String]) -> Option<&'a Value> {
     asks.iter().min_by_key(|a| (!waits(a), !a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))))
 }
 
-/// The keys go to the question shown: where they were on it, else its first option, or the line of one without
-/// options. A permission waits for a press, so a stray Enter allows nothing.
+/// The keys go to the question shown: where they were on it, else to what is begun (Enter on another option would send
+/// that one), else its first option, or the line of one without options. A permission waits for a press, so a stray
+/// Enter allows nothing.
 fn take_keys(card: &gtk::Widget) {
     let answers = |w: &gtk::Widget| w.is::<gtk::CheckButton>() || w.is::<gtk::Entry>();
-    let first = || card.observe_children().into_iter().flatten().filter_map(|c| c.downcast::<gtk::Widget>().ok()).find(answers);
-    let Some(w) = card.focus_child().filter(answers).or_else(first) else { return };
+    let begun = |w: &gtk::Widget| w.downcast_ref::<gtk::CheckButton>().is_some_and(|b| b.is_active())
+        || w.downcast_ref::<gtk::Entry>().is_some_and(|e| !e.text().is_empty());
+    let all: Vec<gtk::Widget> = card.observe_children().into_iter().flatten().filter_map(|c| c.downcast().ok()).filter(answers).collect();
+    let Some(w) = card.focus_child().filter(answers).or_else(|| all.iter().find(|w| begun(w)).or(all.first()).cloned()) else { return };
     // Not selected: what is typed next would replace what was begun.
     if let Some(line) = w.downcast_ref::<gtk::Entry>() { line.grab_focus_without_selecting(); } else { w.grab_focus(); }
 }
@@ -367,6 +370,8 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     split.set_start_child(Some(&cards_area));
     split.set_end_child(Some(&web));
     split.set_resize_start_child(false);
+    // Never lower than the labels: the paned would cut the first ones off, and the card's heading with them.
+    split.set_shrink_start_child(false);
     split.set_shrink_end_child(false);
     // A divider that shows: the pointer keeps its shape over it in Whaybench's screen.
     split.set_wide_handle(true);
@@ -458,10 +463,12 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
         });
     }
     {
-        let (split, labels) = (split.clone(), labels.clone());
+        let (split, labels, card_room) = (split.clone(), labels.clone(), card_room.clone());
         cards.connect_visible_child_notify(move |cards| {
             let Some(card) = cards.visible_child() else { return };
             cards.page(&card).set_needs_attention(false);
+            // From its heading, which tells whose ask it is, however far the card before was scrolled.
+            card_room.vadjustment().set_value(0.0);
             take_keys(&card);
             // The whole card up to 260 px at first; the divider moves it, the answer keeps its 80 px.
             // Before the window is shown its width is 0; -1 measures at the card's natural width, not its narrowest.
@@ -481,6 +488,8 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
         let id_of = |a: &Value| a["id"].as_str().unwrap_or("").to_string();
         let waiting = |id: &str| asks.iter().any(|a| id_of(a) == id);
         let shown = cards.visible_child_name();
+        // One answered here can no longer be pressed.
+        let by_itself = cards.visible_child().is_some_and(|c| c.is_sensitive());
         let mut came = Vec::new();
         for a in asks.iter().filter(|a| cards.child_by_name(&id_of(a)).is_none()) {
             let card = new_card(&d, a);
@@ -497,6 +506,9 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
             match next_ask(&asks, &mine) {
                 Some(a) => {
                     cards.set_visible_child_name(&id_of(a));
+                    // The card shown went by itself, perhaps while the person typed: what they type next, and Enter, is
+                    // not for this one until they choose it.
+                    if by_itself && let Some(r) = cards.root() { r.set_focus(None::<&gtk::Widget>); }
                     // A question asked while the agent works on comes at any time: it must not take the keys from someone typing.
                     if waits(a) { status::focus_app(&d, "dev.whaybench.answer"); } else { status::raise_app(&d, "dev.whaybench.answer"); }
                 }

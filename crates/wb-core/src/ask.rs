@@ -155,7 +155,7 @@ pub fn clear(data: &Path, id: &str) {
     let _ = crate::paths::remove_file(&ping_file(data, id));
 }
 
-/// The answer panel says it has read every ask waiting in its roots, shown or not (behind the one shown, or of a
+/// The answer panel says it has read every ask waiting in its roots, shown or not (beside the one shown, or of a
 /// session it does not list): it runs. It answers each ask's last ping (`<id>.ping`) with the same word.
 pub fn mark_seen_all(d: &crate::paths::Data) {
     for r in crate::roots::all_of(d) {
