@@ -89,6 +89,17 @@
         ]
       }
     ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${HOME}/.local/bin/whaybench\" hook claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "Interrupt": [
       {
         "hooks": [

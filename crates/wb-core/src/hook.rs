@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use crate::{i18n, map::{self, Result, now_ms, read_json, safe_id, text, write_json}, memory, session_record};
 
-pub const EVENTS: [&str; 13] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure",
-    "Notification", "Stop", "Interrupt", "SessionEnd", "PreCompact", "SubagentStart", "SubagentStop"];
+pub const EVENTS: [&str; 14] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure",
+    "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd", "PreCompact", "SubagentStart", "SubagentStop"];
 /// Claude Code's notifications that wait for the person; the others (signed in, an agent done, a quota resumed) do not.
 /// An agent add-on's notification carries no type and counts as waiting.
 const ASKS: [&str; 5] = ["permission_prompt", "worker_permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"];
@@ -142,7 +142,8 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
         "SessionStart" if event["source"] == "compact" => {}
         "SessionStart" | "SessionEnd" => crate::ask::clear_session(data, sid, crate::ask::Clear::All),
         // A turn stopped (Esc, a denial in the terminal), or idle after one where no Interrupt came: no Stop comes.
-        "Interrupt" => crate::ask::clear_session(data, sid, crate::ask::Clear::TurnEnded),
+        // StopFailure: Claude Code's turn that an API error ended, with no Stop.
+        "Interrupt" | "StopFailure" => crate::ask::clear_session(data, sid, crate::ask::Clear::TurnEnded),
         "Notification" if event["notification_type"] == "idle_prompt" => crate::ask::clear_session(data, sid, crate::ask::Clear::TurnEnded),
         "SubagentStop" => if let Some(agent) = event["agent_id"].as_str() { crate::ask::clear_session(data, sid, crate::ask::Clear::Subagent(agent)); },
         // A call allowed in the terminal that failed.
@@ -1151,6 +1152,9 @@ mod tests {
         assert_eq!(compacted().as_deref(), Some("working"), "the turn goes on");
         run(dir.path(), &a, &ev("s", "Stop", json!({"turn_id": "t1", "last_assistant_message": "done"}))).unwrap();
         assert_eq!(compacted().as_deref(), Some("done"), "none was running");
+        prompt("t1", "again");
+        run(dir.path(), &a, &ev("s", "StopFailure", json!({"error": "server_error"}))).unwrap();
+        assert_eq!(compacted().as_deref(), Some("done"), "an API error ended it");
         assert_eq!(cards().iter().map(|r| r["item"].clone()).collect::<Vec<_>>(), c[1..].iter().map(|r| r["item"].clone()).collect::<Vec<_>>());
         assert_eq!(read_json(&dir.path().join("answers/s.json"), Value::Null).unwrap()["prompt"], "and one more thing", "the answer is not the turn's question");
         // Another conversation's words are not held up by these cards, and leave them for the person.
