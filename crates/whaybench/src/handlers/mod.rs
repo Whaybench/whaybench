@@ -193,7 +193,8 @@ impl WlrLayerShellHandler for App {
 mod tests {
     use std::sync::mpsc;
     use wayland_client::{Connection, Dispatch, QueueHandle, globals::{GlobalListContents, registry_queue_init}, protocol::{wl_compositor::WlCompositor, wl_registry::WlRegistry, wl_surface::WlSurface}};
-    use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+    use wayland_protocols::{wp::fifo::v1::client::{wp_fifo_manager_v1::WpFifoManagerV1, wp_fifo_v1::WpFifoV1}, xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base}};
+    use smithay::desktop::layer_map_for_output;
     use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1}, zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1}};
 
     /// What the test app heard, by the namespace of each of its layer surfaces.
@@ -268,6 +269,64 @@ mod tests {
         let names: Vec<&str> = map.layers().map(|l| l.namespace()).collect();
         assert_eq!(names, ["wall"], "only the one still under the windows is drawn");
         drop(map);
+        done.send(()).unwrap();
+        app.join().unwrap();
+    }
+
+    impl Dispatch<WpFifoManagerV1, ()> for Heard { fn event(_: &mut Self, _: &WpFifoManagerV1, _: <WpFifoManagerV1 as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {} }
+    impl Dispatch<WpFifoV1, ()> for Heard { fn event(_: &mut Self, _: &WpFifoV1, _: <WpFifoV1 as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {} }
+
+    /// Of three pictures sent at once with fifo-v1, each waits for the frame of the one before it.
+    #[test]
+    fn queued_pictures_come_one_a_frame() {
+        let data = tempfile::tempdir().unwrap();
+        let (mut events, mut state) = start(&wb_core::paths::Data::new(data.path().to_path_buf()));
+        let output = smithay::output::Output::new("test".into(), smithay::output::PhysicalProperties { size: (0, 0).into(), subpixel: smithay::output::Subpixel::Unknown, make: "t".into(), model: "t".into(), serial_number: "1".into() });
+        output.change_current_state(Some(smithay::output::Mode { size: (800, 600).into(), refresh: 60_000 }), None, None, Some((0, 0).into()));
+        state.space.map_output(&output, (0, 0));
+        let (server, client) = std::os::unix::net::UnixStream::pair().unwrap();
+        state.display_handle.insert_client(server, std::sync::Arc::new(crate::state::ClientState::default())).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let (done, wait) = mpsc::channel::<()>();
+        let app = std::thread::spawn(move || {
+            let conn = Connection::from_socket(client).unwrap();
+            let (globals, mut queue) = registry_queue_init::<Heard>(&conn).unwrap();
+            let qh = queue.handle();
+            let compositor: WlCompositor = globals.bind(&qh, 4..=6, ()).unwrap();
+            let shell: ZwlrLayerShellV1 = globals.bind(&qh, 1..=4, ()).unwrap();
+            let fifos: WpFifoManagerV1 = globals.bind(&qh, 1..=1, ()).unwrap();
+            let mut heard = Heard::default();
+            let s = compositor.create_surface(&qh, ());
+            let l = shell.get_layer_surface(&s, None, Layer::Background, "game".into(), &qh, "game".to_string());
+            l.set_anchor(Anchor::all());
+            s.commit();
+            queue.roundtrip(&mut heard).unwrap();
+            queue.roundtrip(&mut heard).unwrap();
+            let fifo = fifos.get_fifo(&s, &qh, ());
+            // The margin tells the pictures apart.
+            for n in 1..=3 {
+                l.set_margin(n, 0, 0, 0);
+                fifo.set_barrier();
+                fifo.wait_barrier();
+                s.commit();
+            }
+            queue.roundtrip(&mut heard).unwrap();
+            tx.send(()).unwrap();
+            let _ = wait.recv();
+        });
+        until(&rx, &mut state, &mut events);
+        let shown = || layer_map_for_output(&output).layers().next().unwrap().cached_state().margin.top;
+        assert_eq!(shown(), 1, "the first comes at once, the others wait");
+        for n in [2, 3] {
+            state.redraw = false;
+            state.next_pictures();
+            assert_eq!(shown(), n, "one a frame");
+            assert!(state.redraw, "a frame is asked for to show it");
+        }
+        state.next_pictures();
+        state.redraw = false;
+        state.next_pictures();
+        assert!(!state.redraw, "with nothing waiting no frame is asked for");
         done.send(()).unwrap();
         app.join().unwrap();
     }

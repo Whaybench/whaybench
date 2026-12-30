@@ -71,13 +71,16 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
     offer_gpu(state, &backend);
     let idle = Rc::new(Cell::new(false));
     let looked = Rc::new(Cell::new(Instant::now()));
+    let drawn_at = Rc::new(Cell::new(Instant::now()));
     let look = {
         let (backend, idle, looked) = (backend.clone(), idle.clone(), looked.clone());
         move || if idle.replace(false) { looked.set(Instant::now()); backend.borrow().window().request_redraw(); }
     };
     {
-        let (look, looked) = (look.clone(), looked.clone());
-        event_loop.handle().insert_source(Timer::from_duration(LOOK_EVERY), move |_, _, _| {
+        let (look, looked, idle, drawn_at) = (look.clone(), looked.clone(), idle.clone(), drawn_at.clone());
+        event_loop.handle().insert_source(Timer::from_duration(LOOK_EVERY), move |_, _, state| {
+            // The desktop asks for no frame (the window is minimized): an app waiting for its picture's turn would hang.
+            if !idle.get() && drawn_at.get().elapsed() >= LOOK_EVERY { state.next_pictures(); }
             // What happened since is seen after this turn of the loop.
             if looked.get().elapsed() >= LOOK_EVERY { look(); }
             TimeoutAction::ToDuration(LOOK_EVERY)
@@ -139,6 +142,7 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
             state.redraw = false;
             state.moving.set(false);
             let now = Instant::now();
+            drawn_at.set(now);
             let ms = now.duration_since(last).as_secs_f64() * 1000.0;
             last = now;
             // After a quiet spell the gap is long: a glide that starts now starts from its first step, not halfway.
@@ -209,6 +213,7 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
             for layer in smithay::desktop::layer_map_for_output(&output).layers() {
                 layer.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| Some(output.clone()));
             }
+            state.next_pictures();
             state.space.refresh();
             state.popups.cleanup();
             let _ = state.display_handle.flush_clients();

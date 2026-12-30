@@ -51,6 +51,30 @@ impl CompositorHandler for App {
     }
 }
 
+impl App {
+    /// The pictures on show have had their frame: those the apps queued behind them (fifo-v1) come next.
+    pub fn next_pictures(&mut self) {
+        use smithay::{desktop::layer_map_for_output, reexports::wayland_server::Resource, wayland::{compositor::SurfaceData, fifo::FifoBarrierCachedState}};
+        let mut waiting: Vec<Client> = Vec::new();
+        let mut release = |surface: &WlSurface, states: &SurfaceData| {
+            let Some(barrier) = states.cached_state.get::<FifoBarrierCachedState>().current().barrier.take() else { return };
+            barrier.signal();
+            if let Some(client) = surface.client() && !waiting.contains(&client) { waiting.push(client); }
+        };
+        for window in self.space.elements() { window.with_surfaces(&mut release); }
+        for output in self.space.outputs() {
+            for layer in layer_map_for_output(output).layers() { layer.with_surfaces(&mut release); }
+        }
+        // A picture let through is committed here, which looks at the layers again: their lock is let go by now.
+        let dh = self.display_handle.clone();
+        for client in waiting {
+            self.redraw = true;
+            let Some(data) = client.get_data::<ClientState>() else { continue };
+            data.compositor_state.blocker_cleared(self, &dh);
+        }
+    }
+}
+
 /// A background app's surface committed: the layers are laid out again, and a new one is told its size, as Smithay's
 /// anvil does.
 fn layer_commit(state: &mut App, surface: &WlSurface) {

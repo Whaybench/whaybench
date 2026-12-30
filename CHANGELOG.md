@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Apps inside are offered fifo-v1, so a game drawn with Vulkan (Godot, for one) has its pictures shown one a frame, in
+  order, none skipped. While the window is minimized they go on at about 10 a second, so the app does not hang.
+
 ## [0.10.10] - 2026-12-23
 
 ### Added

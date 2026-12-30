@@ -248,6 +248,8 @@ impl App {
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
         let layer_shell_state = smithay::wayland::shell::wlr_layer::WlrLayerShellState::new_with_filter::<Self, _>(&dh, host_client);
         XdgDecorationState::new::<Self>(&dh);
+        // Pictures shown one a frame, none skipped (fifo-v1): `next_pictures` lets each next one through.
+        smithay::wayland::fifo::FifoManagerState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         // The globals stay registered: the manager only holds their ids and has nothing to do when dropped.
         let _ = OutputManagerState::new_with_xdg_output::<Self>(&dh);
