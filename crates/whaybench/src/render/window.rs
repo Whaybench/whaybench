@@ -80,7 +80,8 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
         let (look, looked, idle, drawn_at) = (look.clone(), looked.clone(), idle.clone(), drawn_at.clone());
         event_loop.handle().insert_source(Timer::from_duration(LOOK_EVERY), move |_, _, state| {
             // The desktop asks for no frame (the window is minimized): an app waiting for its picture's turn would hang.
-            if !idle.get() && drawn_at.get().elapsed() >= LOOK_EVERY { state.next_pictures(); }
+            // Timed from the frame asked for, not only the last one drawn: after a quiet spell that one is long ago.
+            if !idle.get() && looked.get().max(drawn_at.get()).elapsed() >= LOOK_EVERY { state.next_pictures(); }
             // What happened since is seen after this turn of the loop.
             if looked.get().elapsed() >= LOOK_EVERY { look(); }
             TimeoutAction::ToDuration(LOOK_EVERY)

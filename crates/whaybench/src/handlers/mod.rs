@@ -279,6 +279,11 @@ mod tests {
     /// Of three pictures sent at once with fifo-v1, each waits for the frame of the one before it.
     #[test]
     fn queued_pictures_come_one_a_frame() {
+        for window in [false, true] { queued_pictures(window); }
+    }
+
+    /// From an app's window, or from a background app.
+    fn queued_pictures(window: bool) {
         let data = tempfile::tempdir().unwrap();
         let (mut events, mut state) = start(&wb_core::paths::Data::new(data.path().to_path_buf()));
         let output = smithay::output::Output::new("test".into(), smithay::output::PhysicalProperties { size: (0, 0).into(), subpixel: smithay::output::Subpixel::Unknown, make: "t".into(), model: "t".into(), serial_number: "1".into() });
@@ -297,15 +302,22 @@ mod tests {
             let fifos: WpFifoManagerV1 = globals.bind(&qh, 1..=1, ()).unwrap();
             let mut heard = Heard::default();
             let s = compositor.create_surface(&qh, ());
-            let l = shell.get_layer_surface(&s, None, Layer::Background, "game".into(), &qh, "game".to_string());
-            l.set_anchor(Anchor::all());
+            // The margin or the smallest size tells the pictures apart.
+            let mark: Box<dyn Fn(i32)> = if window {
+                let wm: xdg_wm_base::XdgWmBase = globals.bind(&qh, 1..=5, ()).unwrap();
+                let top = wm.get_xdg_surface(&s, &qh, ()).get_toplevel(&qh, ());
+                Box::new(move |n| top.set_min_size(n, n))
+            } else {
+                let l = shell.get_layer_surface(&s, None, Layer::Background, "game".into(), &qh, "game".to_string());
+                l.set_anchor(Anchor::all());
+                Box::new(move |n| l.set_margin(n, 0, 0, 0))
+            };
             s.commit();
             queue.roundtrip(&mut heard).unwrap();
             queue.roundtrip(&mut heard).unwrap();
             let fifo = fifos.get_fifo(&s, &qh, ());
-            // The margin tells the pictures apart.
             for n in 1..=3 {
-                l.set_margin(n, 0, 0, 0);
+                mark(n);
                 fifo.set_barrier();
                 fifo.wait_barrier();
                 s.commit();
@@ -315,15 +327,17 @@ mod tests {
             let _ = wait.recv();
         });
         until(&rx, &mut state, &mut events);
-        let shown = || layer_map_for_output(&output).layers().next().unwrap().cached_state().margin.top;
-        assert_eq!(shown(), 1, "the first comes at once, the others wait");
+        let shown = |state: &crate::App| if window {
+            let of = state.space.elements().next().unwrap().toplevel().unwrap().wl_surface().clone();
+            smithay::wayland::compositor::with_states(&of, |s| s.cached_state.get::<smithay::wayland::shell::xdg::SurfaceCachedState>().current().min_size.h)
+        } else { layer_map_for_output(&output).layers().next().unwrap().cached_state().margin.top };
+        assert_eq!(shown(&state), 1, "the first comes at once, the others wait");
         for n in [2, 3] {
             state.redraw = false;
             state.next_pictures();
-            assert_eq!(shown(), n, "one a frame");
+            assert_eq!(shown(&state), n, "one a frame");
             assert!(state.redraw, "a frame is asked for to show it");
         }
-        state.next_pictures();
         state.redraw = false;
         state.next_pictures();
         assert!(!state.redraw, "with nothing waiting no frame is asked for");

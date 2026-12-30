@@ -31,6 +31,8 @@ impl CompositorHandler for App {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        // Also a picture let through by `next_pictures`, which no request of the app announces.
+        self.redraw = true;
         on_commit_buffer_handler::<Self>(surface);
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
@@ -68,7 +70,6 @@ impl App {
         // A picture let through is committed here, which looks at the layers again: their lock is let go by now.
         let dh = self.display_handle.clone();
         for client in waiting {
-            self.redraw = true;
             let Some(data) = client.get_data::<ClientState>() else { continue };
             data.compositor_state.blocker_cleared(self, &dh);
         }
