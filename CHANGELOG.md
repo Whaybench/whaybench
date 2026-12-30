@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.11] - 2026-12-31
+
 ### Added
 - Questions Codex asks while it works on (`request_user_input_async`) show as cards in the answer panel
   too, one a question, also those answered in words only. The answer goes to Codex at once, in its own form, and its
