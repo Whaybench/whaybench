@@ -206,13 +206,17 @@ impl Surface {
     pub fn holding_tab(&self, id: u64) -> Option<&Panel> { self.panels.iter().find(|p| p.tabs.iter().any(|t| t.id == id)) }
 
     pub fn raise(&mut self, pid: u64) {
-        if let Some(i) = self.index(pid) {
-            let p = self.panels.remove(i);
-            self.panels.push(p);
+        self.lift(pid);
+        if self.index(pid).is_some() {
             let panels = &self.panels;
             self.chosen.retain(|c| *c != pid && panels.iter().any(|p| p.pid == *c));
             self.chosen.push(pid);
         }
+    }
+
+    /// Above the panels that cover it, without being the one chosen: what is chosen, and the keys, stay where they are.
+    pub fn lift(&mut self, pid: u64) {
+        if let Some(i) = self.index(pid) { let p = self.panels.remove(i); self.panels.push(p); }
         self.keep_order();
     }
 
@@ -793,6 +797,16 @@ mod tests {
         assert_eq!(s.by_choice().map(|p| p.pid).collect::<Vec<_>>(), [held, free]);
         s.panels.retain(|p| p.pid != held);
         assert_eq!(s.front(), Some(free), "a closed panel is passed over");
+    }
+
+    #[test]
+    fn a_lifted_panel_covers_the_others_and_is_not_the_chosen_one() {
+        let mut s = surface(&[Rect::new(300.0, 300.0, 300.0, 200.0), Rect::new(350.0, 320.0, 300.0, 200.0)]);
+        let (under, over) = (s.panels[0].pid, s.panels[1].pid);
+        s.raise(over);
+        s.lift(under);
+        assert_eq!(s.panels.last().map(|p| p.pid), Some(under));
+        assert_eq!(s.front(), Some(over));
     }
 
     #[test]

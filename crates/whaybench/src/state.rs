@@ -520,12 +520,13 @@ impl App {
     }
 
     /// This app's tab comes up in its panel, and the keyboard stays where it is: what the AI shows must not take the
-    /// keys from someone typing.
-    pub fn front_app(&mut self, app: &str) {
+    /// keys from someone typing. With `raise` its panel also comes above the ones that cover it.
+    pub fn front_app(&mut self, app: &str, raise: bool) {
         let prefix = format!("{app}#");
         let found = self.surface.panels.iter().find_map(|p| p.tabs.iter().position(|t| t.key.starts_with(&prefix)).map(|i| (p.pid, i)));
         let Some((pid, i)) = found else { return };
         if let Some(p) = self.surface.get_mut(pid) { p.active = i; }
+        if raise { self.surface.lift(pid); }
         self.save_due = true;
     }
 

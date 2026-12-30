@@ -50,6 +50,9 @@ pub fn focus_app(d: &Data, app: &str) { let _ = post(d, &json!({"cmd": "focusapp
 /// The tab of this app comes up in its panel; the keyboard stays where it is.
 pub fn front_app(d: &Data, app: &str) { let _ = post(d, &json!({"cmd": "frontapp", "app": app})); }
 
+/// `front_app`, its panel also above the ones that cover it.
+pub fn raise_app(d: &Data, app: &str) { let _ = post(d, &json!({"cmd": "frontapp", "app": app, "raise": true})); }
+
 /// The folder the running Whaybench's program is in: a new version put there shows as one waiting for a restart.
 pub fn program_folder(d: &Data) -> Option<PathBuf> {
     let pid = fs::read_to_string(d.instance()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v.get("pid")?.as_u64())?;

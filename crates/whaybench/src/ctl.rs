@@ -18,7 +18,7 @@ pub enum Request {
     /// `agent`: an agent's doing, not the person's choice.
     FocusTerm { tab: String, #[serde(default)] agent: bool },
     FocusApp { app: String },
-    FrontApp { app: String },
+    FrontApp { app: String, #[serde(default)] raise: bool },
     Restart,
     ResetLayout,
     /// A panel closed if open, opened with `command` if not.
@@ -650,7 +650,7 @@ pub fn listen(event_loop: &EventLoop<App>, data: &Data) -> Result<(), Box<dyn st
                     Some(Request::OpenTerm { open }) => state.open_terminal(&open),
                     Some(Request::FocusTerm { tab, agent }) => state.focus_term(&tab, agent),
                     Some(Request::FocusApp { app }) => state.focus_app(&app),
-                    Some(Request::FrontApp { app }) => state.front_app(&app),
+                    Some(Request::FrontApp { app, raise }) => state.front_app(&app, raise),
                     Some(Request::Restart) => state.restart(),
                     Some(Request::ResetLayout) => state.reset_layout(),
                     Some(Request::TogglePanel { key, command }) => state.toggle_panel(&key, command.as_deref()),
@@ -678,11 +678,11 @@ pub fn listen(event_loop: &EventLoop<App>, data: &Data) -> Result<(), Box<dyn st
                 match serde_json::from_slice::<Request>(&bytes).ok() {
                     // A browser it names is its own, by whatever name; while the person is elsewhere it stays behind, and
                     // it never takes the keyboard.
-                    Some(Request::FocusApp { app } | Request::FrontApp { app }) if crate::browsers::is_browser(&app) => {
+                    Some(Request::FocusApp { app } | Request::FrontApp { app, .. }) if crate::browsers::is_browser(&app) => {
                         state.front_briefsafe_browser(&bid);
                     }
                     Some(Request::FocusApp { app }) => state.focus_app(&app),
-                    Some(Request::FrontApp { app }) => state.front_app(&app),
+                    Some(Request::FrontApp { app, .. }) => state.front_app(&app, false),
                     // A picture of its own browser, into its own data: the name it asked by, in its cache.
                     Some(Request::Shot { out, app: Some(app), .. }) if app == wb_core::view::FIREFOX_APP => {
                         match shot_name(&out) {

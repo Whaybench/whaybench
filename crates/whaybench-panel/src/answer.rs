@@ -140,6 +140,31 @@ fn button(text: &str) -> gtk::Button {
 }
 
 /// Fills the card with an agent's question or permission ask (wb_core::ask); a press answers it and hides the card.
+/// Whether the person has begun to answer on the card shown: an option taken, or something written.
+fn touched(outer: &gtk::Box) -> bool {
+    outer.first_child().is_some_and(|card| card.observe_children().into_iter().flatten().any(|c| {
+        c.downcast_ref::<gtk::CheckButton>().is_some_and(|b| b.is_active()) || c.downcast_ref::<gtk::Entry>().is_some_and(|e| !e.text().is_empty())
+    }))
+}
+
+/// Whether an agent stands still for this ask; a question Codex asked while it works on (`item`) stops nothing.
+fn waits(ask: &Value) -> bool { ask["item"].is_null() }
+
+/// The card shown stays while its ask waits, so nothing begun on it is lost. A question that stops nothing and is not
+/// begun makes room for an ask an agent stands still for, and comes back after.
+fn stays(asks: &[Value], shown: Option<&str>, touched: impl Fn() -> bool) -> bool {
+    asks.iter().find(|a| a["id"].as_str() == shown).is_some_and(|a| waits(a) || !asks.iter().any(waits) || touched())
+}
+
+/// The next card: what an agent stands still for first, and of those alike the followed conversation's, else the oldest.
+fn next_ask<'a>(asks: &'a [Value], mine: &[String]) -> Option<&'a Value> {
+    let first_of = |still: bool| {
+        let of = || asks.iter().filter(move |a| waits(a) == still);
+        of().find(|a| a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))).or_else(|| of().next())
+    };
+    first_of(true).or_else(|| first_of(false))
+}
+
 fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     while let Some(c) = outer.first_child() { outer.remove(&c); }
     // A new box each time, so its Enter key goes with it.
@@ -447,17 +472,10 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
         wb_core::ask::mark_seen_all(&d);
         let asks = wb_core::ask::pending_all(&d);
         let id_of = |a: &Value| a["id"].as_str().unwrap_or("").to_string();
-        // The card shown stays while its ask waits, so nothing typed in it is lost; then the followed
-        // conversation's next ask, else the oldest one waiting.
         let shown = card_of.borrow().clone();
-        if !asks.iter().any(|a| Some(id_of(a)) == shown) {
+        if !stays(&asks, shown.as_deref(), || touched(&card)) {
             let mine = if asks.is_empty() { Vec::new() } else { sessions::target(&d).map(|s| records::lineage(&d, &s)).unwrap_or_default() };
-            // What an agent stands still for comes before a question asked while it works on.
-            let first_of = |waits: bool| {
-                let of = || asks.iter().filter(move |a| a["item"].is_null() == waits);
-                of().find(|a| a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))).or_else(|| of().next())
-            };
-            let next = first_of(true).or_else(|| first_of(false));
+            let next = next_ask(&asks, &mine);
             match next {
                 Some(a) => {
                     fill_card(&card, &d, a);
@@ -469,7 +487,7 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                     grip.set_visible(true);
                     split.set_position(natural.min(260));
                     // A question asked while the agent works on comes at any time: it must not take the keys from someone typing.
-                    if a["item"].is_null() { status::focus_app(&d, "dev.whaybench.answer"); } else { status::front_app(&d, "dev.whaybench.answer"); }
+                    if waits(a) { status::focus_app(&d, "dev.whaybench.answer"); } else { status::raise_app(&d, "dev.whaybench.answer"); }
                 }
                 None => {
                     // Once a card goes (answered here or elsewhere), its room goes too and the answer is loaded
@@ -584,6 +602,18 @@ mod tests {
         let shown = about(&json!({"command": "ls\u{202e}txt.exe\u{0}; rm -rf x", "n": 2}));
         assert!(shown.contains("\\u{202e}") && shown.contains("\\u{0}") && shown.ends_with("n: 2"), "{shown}");
         assert!(shown.contains("; rm -rf x"), "nothing after the NUL is lost");
+    }
+
+    #[test]
+    fn a_question_not_begun_makes_room_for_a_permission() {
+        let (question, permission) = (json!({"id": "q", "session": "a", "item": "i"}), json!({"id": "p", "session": "b"}));
+        let both = [question.clone(), permission.clone()];
+        assert!(!stays(&both, Some("q"), || false), "nothing begun: the permission comes");
+        assert!(stays(&both, Some("q"), || true), "what is begun is not lost");
+        assert!(stays(&both, Some("p"), || false) && stays(std::slice::from_ref(&question), Some("q"), || false));
+        assert!(!stays(&[permission], Some("q"), || true), "its ask is gone");
+        assert_eq!(next_ask(&both, &["a".to_string()]).unwrap()["id"], "p", "before the followed conversation's question");
+        assert_eq!(next_ask(&[question], &[]).unwrap()["id"], "q", "and the question comes back");
     }
 
     #[test]

@@ -47,7 +47,8 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
         (!t.is_empty()).then(|| format!("{who}: {t}"))
     });
     // Looked for first in the text as shown: a long one comes wrapped as pasted text (the tab pastes what it types).
-    let shown = prompt.and_then(|p| by_agent(&crate::prompt::label(p)).or_else(|| crate::prompt::asked(p)))
+    let from_agent = prompt.and_then(|p| by_agent(&crate::prompt::label(p)));
+    let shown = from_agent.clone().or_else(|| prompt.and_then(crate::prompt::asked))
         .filter(|p| !p.is_empty()).map(|p| p.chars().take(200).collect::<String>());
     // A tab is this agent's only when it is the one the tab runs: a `claude -p` an agent starts there inherits the tab's
     // variable, and its record must not take the tab (the tab would show it, and messages would be named by it).
@@ -134,10 +135,7 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
         },
         // What is answered elsewhere goes from the panel: a call that ran, what a turn left, all at a prompt, start or end.
         "UserPromptSubmit" if !answers.is_empty() => crate::ask::clear_answered(data, sid, &answers),
-        "UserPromptSubmit" => {
-            let person = prompt.and_then(|p| by_agent(&crate::prompt::label(p))).is_none();
-            crate::ask::clear_session(data, sid, crate::ask::Clear::Prompt(person.then_some(&event["turn_id"])));
-        }
+        "UserPromptSubmit" => crate::ask::clear_session(data, sid, crate::ask::Clear::Prompt(from_agent.is_none().then_some(&event["turn_id"]))),
         // Compacted, in the middle of a turn too: what was asked is still asked.
         "SessionStart" if event["source"] == "compact" => {}
         "SessionStart" | "SessionEnd" => crate::ask::clear_session(data, sid, crate::ask::Clear::All),
