@@ -44,10 +44,10 @@ impl Titles {
                     // The number: 0, 1 or 2 followed by ';' is a title. Anything else passes.
                     self.held.push(b);
                     let number = &self.held[2..];
-                    if number.len() == 2 && matches!(number[0], b'0' | b'1' | b'2') && number[1] == b';' {
+                    if number.len() == 2 && matches!(number[0], b'0'..=b'2') && number[1] == b';' {
                         self.state = State::Title;
                         self.held.clear();
-                    } else if number.len() >= 2 || !matches!(number[0], b'0' | b'1' | b'2') {
+                    } else if number.len() >= 2 || !matches!(number[0], b'0'..=b'2') {
                         out.append(&mut self.held);
                         self.state = State::Text;
                     }

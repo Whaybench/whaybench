@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   their turn does not hang.
 
 ### Fixed
+- The D-Bus library the keyring is reached with (zbus) is 6.10.0: a message from another program on the bus could cut
+  Whaybench off from it or use up its memory (RUSTSEC-2026-0724, RUSTSEC-2026-0740).
 - Antigravity stopped with Esc no longer counts as working: agy runs no hook then, so what was sent to the conversation
   next waited until a turn begun in its terminal ended. Its status line now settles the turn.
 
