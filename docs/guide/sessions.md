@@ -111,9 +111,12 @@ web link in a reply to open it in the browser; the reply stays.
 
 ## Answer questions and decide permissions
 
-Keep **Answer** open to get cards. With the agent hooks active, it can show one question or permission card at a time
-above the reply. For a question, choose from the options or type in **Other answer…**. Answer every question on the
-card, then choose **Send**. For a Codex question, **Send** queues a new prompt. If it cannot queue your reply, the card
+Keep **Answer** open to get cards. With the agent hooks active, it shows questions and permission requests as cards
+above the reply. With several waiting, numbered labels at the right choose between them; one you have not looked at yet
+is filled, and what you began on a card stays while you look at another.
+
+For a question, choose from the options or type in **Other answer…**. Answer every question on the card, then choose
+**Send**. For a Codex question, **Send** queues a new prompt. If it cannot queue your reply, the card
 stays open. Reopen the conversation tab and try again.
 
 For a permission request, read the tool name and what it is about to use, then choose **Allow**, **Deny**, or

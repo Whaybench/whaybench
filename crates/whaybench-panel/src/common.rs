@@ -334,6 +334,9 @@ button.flat {{ background: transparent; border: none; padding: 0 4px; }}
 button.flat.chosen {{ background: alpha({accent}, 0.22); font-weight: bold; }}
 /* The chosen one of a row of tabs (a stack switcher), drawn like a chosen flat button. */
 stackswitcher > button:checked {{ background: alpha({accent}, 0.22); font-weight: bold; }}
+/* The answer cards' numbers, as labels at a file's edge; one not looked at yet is filled. */
+stackswitcher.labels > button {{ border-left: none; border-radius: 0 6px 6px 0; min-width: 12px; padding: 2px 8px; margin: 0 4px 4px 0; }}
+stackswitcher.labels > button.needs-attention {{ background: alpha({accent}, 0.55); font-weight: bold; }}
 flowboxchild {{ padding: 0; min-height: 0; }}
 /* The answer panel's divider grip: a round hollow with an up-down arrow cut in. */
 .grip {{ background: {bar}; color: {soft}; border: 1px solid {line}; border-radius: 12px; min-width: 22px; min-height: 22px; padding: 0; font-size: 13px; box-shadow: inset 0 1px 3px rgba(0,0,0,0.35); }}

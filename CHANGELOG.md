@@ -10,15 +10,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   too, one a question, also those answered in words only. The answer goes to Codex at once, in its own form, and its
   terminal takes the question off; answered in the terminal, the card goes. A card stays after Codex's turn ends, when
   the terminal's list is gone, until it is answered or closed or you send a new request. It comes to the front without
-  taking the keyboard, makes room for a permission request until you begin to answer it, and holds up no other
-  conversation's message.
+  taking the keyboard and holds up no other conversation's message.
+- Several questions and permission requests waiting are cards side by side in the answer panel, with numbered labels at
+  the right to choose between them; one not looked at yet is filled. Before, each waited behind the card shown.
 - Apps inside are offered fifo-v1, so a game drawn with Vulkan (Godot, for one) has its pictures shown in order, one a
   frame. While the window is minimized, the pictures queued this way go on at about 10 a second, so an app waiting for
   their turn does not hang.
 
 ### Fixed
-- A question Codex stopped for (Plan mode) no longer hides a permission request in the answer panel: until you begin to
-  answer it, it makes room and comes back after.
 - The D-Bus library the keyring is reached with (zbus) is 6.10.0: a message from another program on the bus could cut
   Whaybench off from it or use up its memory (RUSTSEC-2026-0724, RUSTSEC-2026-0740).
 - Antigravity stopped with Esc no longer counts as working: agy runs no hook then, so what was sent to the conversation

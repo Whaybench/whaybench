@@ -139,41 +139,28 @@ fn button(text: &str) -> gtk::Button {
     b
 }
 
-/// The class of a line in which a letter is being composed: its text does not have that letter yet.
-const COMPOSING: &str = "composing";
-
-/// Whether the person has begun to answer on the card shown: an option taken, or something written.
-fn touched(outer: &gtk::Box) -> bool {
-    outer.first_child().is_some_and(|card| card.observe_children().into_iter().flatten().any(|c| {
-        c.downcast_ref::<gtk::CheckButton>().is_some_and(|b| b.is_active())
-            || c.downcast_ref::<gtk::Entry>().is_some_and(|e| !e.text().is_empty() || e.has_css_class(COMPOSING))
-    }))
-}
-
 /// Whether an agent stands still for this ask; a question Codex asked while it works on (`item`) stops nothing.
 fn waits(ask: &Value) -> bool { ask["item"].is_null() }
 
-/// Which ask comes first: one a hook waits on, as it runs out of time (a permission); then a question Codex stopped
-/// for; then one it asked while it works on.
-fn turn(ask: &Value) -> u8 { if ask["via"] != "prompt" { 0 } else if waits(ask) { 1 } else { 2 } }
-
-/// The card shown stays while its ask waits, so nothing begun on it is lost. One not begun makes room for an ask that
-/// comes before it (`turn`), and comes back after.
-fn stays(asks: &[Value], shown: Option<&str>, touched: impl Fn() -> bool) -> bool {
-    asks.iter().find(|a| a["id"].as_str() == shown).is_some_and(|a| !asks.iter().any(|b| turn(b) < turn(a)) || touched())
-}
-
-/// The next card: by `turn`, and of those alike the followed conversation's, else the oldest.
+/// The card to show when none is: what an agent stands still for first, and of those alike the followed
+/// conversation's, else the oldest.
 fn next_ask<'a>(asks: &'a [Value], mine: &[String]) -> Option<&'a Value> {
-    asks.iter().min_by_key(|a| (turn(a), !a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))))
+    asks.iter().min_by_key(|a| (!waits(a), !a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))))
 }
 
-/// Fills the card with an agent's question or permission ask (wb_core::ask); a press answers it and hides the card.
-fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
-    while let Some(c) = outer.first_child() { outer.remove(&c); }
-    // A new box each time, so its Enter key goes with it.
+/// The keys go to the question shown: where they were on it, else its first option, or the line of one without
+/// options. A permission waits for a press, so a stray Enter allows nothing.
+fn take_keys(card: &gtk::Widget) {
+    let answers = |w: &gtk::Widget| w.is::<gtk::CheckButton>() || w.is::<gtk::Entry>();
+    let first = || card.observe_children().into_iter().flatten().filter_map(|c| c.downcast::<gtk::Widget>().ok()).find(answers);
+    let Some(w) = card.focus_child().filter(answers).or_else(first) else { return };
+    // Not selected: what is typed next would replace what was begun.
+    if let Some(line) = w.downcast_ref::<gtk::Entry>() { line.grab_focus_without_selecting(); } else { w.grab_focus(); }
+}
+
+/// The card of an agent's question or permission ask (wb_core::ask); a press answers it, and it goes with its ask.
+fn new_card(d: &Data, ask: &Value) -> gtk::Box {
     let card = &gtk::Box::new(gtk::Orientation::Vertical, 4);
-    outer.append(card);
     let id = ask["id"].as_str().unwrap_or("").to_string();
     let sid = ask["session"].as_str().unwrap_or("").to_string();
     let name = cut(&sessions::session_name(d, &sid), 24);
@@ -185,8 +172,8 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let by_prompt = ask["via"] == "prompt";
     let done = {
-        let outer = outer.clone();
-        move || outer.set_visible(false)
+        let card = card.downgrade();
+        move || if let Some(c) = card.upgrade() { c.set_sensitive(false); }
     };
     if question {
         // Each question: its options (one or, with multiSelect, several) and a line for another answer.
@@ -211,11 +198,6 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
             }
             let other = gtk::Entry::new();
             other.set_placeholder_text(Some(wb_core::i18n::t("ask-other")));
-            if let Some(t) = other.delegate().and_downcast::<gtk::Text>() {
-                t.connect_preedit_changed(|t, letter| if let Some(line) = t.parent() {
-                    if letter.is_empty() { line.remove_css_class(COMPOSING) } else { line.add_css_class(COMPOSING) }
-                });
-            }
             card.append(&other);
             asked.push((text, options, other));
         }
@@ -301,13 +283,7 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     }
     buttons.append(&last);
     card.append(&buttons);
-    outer.set_visible(true);
-    // The keys go to the question at once; a permission waits for a press, so a stray Enter allows nothing.
-    // A question without options: to the line for its answer.
-    if question {
-        let first = card.observe_children().into_iter().flatten().filter_map(|c| c.downcast::<gtk::Widget>().ok()).find(|w| w.is::<gtk::CheckButton>() || w.is::<gtk::Entry>());
-        if let Some(first) = first { first.grab_focus(); }
-    }
+    card.clone()
 }
 
 /// The nearest answer in the conversation: a session moved on has none of its own at first.
@@ -361,12 +337,18 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
             true
         });
     }
-    // An agent's question or permission ask, above the answer.
-    let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    card.set_margin_start(12);
-    card.set_margin_end(12);
-    card.set_margin_bottom(6);
-    card.set_visible(false);
+    // The agents' questions and permission asks, above the answer: a card each, side by side, with numbered labels at
+    // the right to choose between several. None takes another's place, so nothing begun on one is lost.
+    let cards = gtk::Stack::new();
+    cards.set_vhomogeneous(false);
+    cards.set_margin_start(12);
+    cards.set_margin_end(12);
+    cards.set_margin_bottom(6);
+    let labels = gtk::StackSwitcher::new();
+    labels.set_stack(Some(&cards));
+    labels.set_orientation(gtk::Orientation::Vertical);
+    labels.set_valign(gtk::Align::Start);
+    labels.add_css_class("labels");
     let area = gtk::Box::new(gtk::Orientation::Vertical, 0);
     area.append(&bar);
     // The card above the answer with a divider to drag between them; a card taller than its room scrolls, however
@@ -375,10 +357,14 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
     card_room.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     // A bar that stays: the overlay one shows only while the pointer moves, so a long card did not look scrollable.
     card_room.set_overlay_scrolling(false);
-    card_room.set_child(Some(&card));
-    card_room.set_visible(false);
+    card_room.set_child(Some(&cards));
+    card_room.set_hexpand(true);
+    let cards_area = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    cards_area.append(&card_room);
+    cards_area.append(&labels);
+    cards_area.set_visible(false);
     let split = gtk::Paned::new(gtk::Orientation::Vertical);
-    split.set_start_child(Some(&card_room));
+    split.set_start_child(Some(&cards_area));
     split.set_end_child(Some(&web));
     split.set_resize_start_child(false);
     split.set_shrink_end_child(false);
@@ -471,7 +457,19 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
             draw(&panel.borrow(), &w, &d);
         });
     }
-    let card_of: RefCell<Option<String>> = RefCell::default();
+    {
+        let (split, labels) = (split.clone(), labels.clone());
+        cards.connect_visible_child_notify(move |cards| {
+            let Some(card) = cards.visible_child() else { return };
+            cards.page(&card).set_needs_attention(false);
+            take_keys(&card);
+            // The whole card up to 260 px at first; the divider moves it, the answer keeps its 80 px.
+            // Before the window is shown its width is 0; -1 measures at the card's natural width, not its narrowest.
+            let w = split.width() - labels.width();
+            let (_, natural, _, _) = cards.measure(gtk::Orientation::Vertical, if w > 0 { w } else { -1 });
+            split.set_position(natural.min(260));
+        });
+    }
     // The asks waiting, in each root: read when they change, as the system tells.
     let d0 = d.clone();
     let f: Rc<dyn Fn()> = Rc::new(move || {
@@ -481,20 +479,24 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
         wb_core::ask::mark_seen_all(&d);
         let asks = wb_core::ask::pending_all(&d);
         let id_of = |a: &Value| a["id"].as_str().unwrap_or("").to_string();
-        let shown = card_of.borrow().clone();
-        if !stays(&asks, shown.as_deref(), || touched(&card)) {
+        let waiting = |id: &str| asks.iter().any(|a| id_of(a) == id);
+        let shown = cards.visible_child_name();
+        let mut came = Vec::new();
+        for a in asks.iter().filter(|a| cards.child_by_name(&id_of(a)).is_none()) {
+            let card = new_card(&d, a);
+            cards.add_named(&card, Some(&id_of(a)));
+            came.push(card);
+        }
+        if !asks.is_empty() {
+            cards_area.set_visible(true);
+            grip.set_visible(true);
+            labels.set_visible(asks.len() > 1);
+        }
+        if !shown.as_deref().is_some_and(waiting) {
             let mine = if asks.is_empty() { Vec::new() } else { sessions::target(&d).map(|s| records::lineage(&d, &s)).unwrap_or_default() };
-            let next = next_ask(&asks, &mine);
-            match next {
+            match next_ask(&asks, &mine) {
                 Some(a) => {
-                    fill_card(&card, &d, a);
-                    // The whole card up to 260 px at first; the divider moves it, the answer keeps its 80 px.
-                    // Before the window is shown its width is 0; -1 measures at the card's natural width, not its narrowest.
-                    let w = split.width();
-                    let (_, natural, _, _) = card.measure(gtk::Orientation::Vertical, if w > 0 { w } else { -1 });
-                    card_room.set_visible(true);
-                    grip.set_visible(true);
-                    split.set_position(natural.min(260));
+                    cards.set_visible_child_name(&id_of(a));
                     // A question asked while the agent works on comes at any time: it must not take the keys from someone typing.
                     if waits(a) { status::focus_app(&d, "dev.whaybench.answer"); } else { status::raise_app(&d, "dev.whaybench.answer"); }
                 }
@@ -502,13 +504,18 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                     // Once a card goes (answered here or elsewhere), its room goes too and the answer is loaded
                     // again: what came while it showed is drawn for sure.
                     if shown.is_some() { w.shown.borrow_mut().clear(); }
-                    card.set_visible(false);
-                    card_room.set_visible(false);
+                    cards_area.set_visible(false);
                     grip.set_visible(false);
                 }
             }
-            *card_of.borrow_mut() = next.map(id_of);
+        } else if !came.is_empty() {
+            // Beside the card shown: its label tells, and the keys stay where they are.
+            status::raise_app(&d, "dev.whaybench.answer");
         }
+        for card in came.iter().filter(|c| cards.visible_child().as_ref() != Some(c.upcast_ref())) { cards.page(card).set_needs_attention(true); }
+        let pages: Vec<gtk::StackPage> = cards.pages().iter::<gtk::StackPage>().flatten().collect();
+        for page in pages.iter().filter(|p| !p.name().is_some_and(|n| waiting(&n))) { cards.remove(&page.child()); }
+        for (i, page) in cards.pages().iter::<gtk::StackPage>().flatten().enumerate() { page.set_title(&(i + 1).to_string()); }
         {
             let mut p = panel.borrow_mut();
             // From the map's menu: {"session", "node", "at"}.
@@ -614,24 +621,13 @@ mod tests {
     }
 
     #[test]
-    fn a_question_not_begun_makes_room_for_a_permission() {
-        let permission = json!({"id": "p", "session": "b"});
-        let stopped = json!({"id": "s", "session": "a", "via": "prompt"});
-        let working = json!({"id": "w", "session": "a", "via": "prompt", "item": "i"});
-        let all = [working.clone(), stopped.clone(), permission];
-        let mine = ["a".to_string()];
-        for q in ["w", "s"] {
-            assert!(!stays(&all, Some(q), || false), "nothing begun: the permission comes");
-            assert!(stays(&all, Some(q), || true), "what is begun is not lost");
-        }
-        assert!(stays(&all, Some("p"), || false) && !stays(&all, Some("gone"), || true));
-        assert_eq!(next_ask(&all, &mine).unwrap()["id"], "p", "before the followed conversation's questions");
-        assert!(!stays(&all[..2], Some("w"), || false) && stays(&all[..2], Some("s"), || false));
-        assert_eq!(next_ask(&all[..2], &mine).unwrap()["id"], "s", "then what Codex stopped for");
-        assert_eq!(next_ask(&all[..1], &[]).unwrap()["id"], "w", "and the question comes back");
-        let other = json!({"id": "o", "session": "b", "via": "prompt"});
-        assert_eq!(next_ask(&[other.clone(), stopped.clone()], &mine).unwrap()["id"], "s", "the followed conversation's first");
-        assert_eq!(next_ask(&[other, stopped], &[]).unwrap()["id"], "o", "else the oldest");
+    fn the_first_card_is_of_an_agent_that_stands_still() {
+        let ask = |id: &str, session: &str| json!({"id": id, "session": session});
+        let mut asks = vec![ask("working", "a"), ask("other", "b"), ask("mine", "a")];
+        asks[0]["item"] = "i".into();
+        assert_eq!(next_ask(&asks, &["a".to_string()]).unwrap()["id"], "mine", "of those the followed conversation's");
+        assert_eq!(next_ask(&asks, &[]).unwrap()["id"], "other", "else the oldest");
+        assert_eq!(next_ask(&asks[..1], &[]).unwrap()["id"], "working");
     }
 
     #[test]
