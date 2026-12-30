@@ -59,6 +59,9 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
     let mut record = if name == "SessionStart" || name == "UserPromptSubmit" || existing.is_null() {
         session_record::touch(data, sid, session_record::Touch { prompt: shown.as_deref(), tab, cwd: event.get("cwd").and_then(Value::as_str), agent })?
     } else { existing };
+    let answers = crate::ask::async_answers(prompt.unwrap_or(""));
+    // An answer to a question asked while the agent works joins its turn: the turn's own question stays.
+    let joins = !answers.is_empty() && crate::sessions::state_of(&crate::paths::Data { root: data.to_path_buf() }, sid).as_deref() == Some("working");
     let (state, note) = match name {
         // An agent asks the person through a tool: from before the question to the answer. Claude Code's
         // AskUserQuestion and Codex's request_user_input both have their tool hooks around it (seen in a Claude Code
@@ -87,7 +90,7 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
     if let Err(e) = crate::sessions::schedules::on_event(data, sid, name, event) { eprintln!("whaybench: schedule not noted: {e}"); }
     // The turn's own question for its answer, unfiltered: the record's lastPrompt leaves out commands and Whaybench's
     // requests (they start with / or [), and the answer to one would be kept under the question before it.
-    if let Some(p) = prompt { write_json(&state_file(data, "prompt", sid), &json!(p))?; }
+    if let Some(p) = prompt.filter(|_| !joins) { write_json(&state_file(data, "prompt", sid), &json!(p))?; }
     session_record::alive(data, sid, name != "SessionEnd")?;
     if agent.is_none() && matches!(name, "SessionStart" | "SessionEnd") { crate::sessions::refresh_agents(); }
     let session_map = map::ensure(data, sid)?;
@@ -130,10 +133,11 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
             return Ok(out);
         },
         // What is answered elsewhere goes from the panel: a call that ran, what a turn left, all at a prompt, start or end.
-        "UserPromptSubmit" => match crate::ask::async_answers(prompt.unwrap_or("")) {
-            answers if !answers.is_empty() => crate::ask::clear_answered(data, sid, &answers),
-            _ => crate::ask::clear_session(data, sid, crate::ask::Clear::Prompt(&event["turn_id"])),
-        },
+        "UserPromptSubmit" if !answers.is_empty() => crate::ask::clear_answered(data, sid, &answers),
+        "UserPromptSubmit" => {
+            let person = prompt.and_then(|p| by_agent(&crate::prompt::label(p))).is_none();
+            crate::ask::clear_session(data, sid, crate::ask::Clear::Prompt(person.then_some(&event["turn_id"])));
+        }
         // Compacted, in the middle of a turn too: what was asked is still asked.
         "SessionStart" if event["source"] == "compact" => {}
         "SessionStart" | "SessionEnd" => crate::ask::clear_session(data, sid, crate::ask::Clear::All),
@@ -1141,11 +1145,16 @@ mod tests {
         let reply = crate::ask::async_reply(c[0]["item"].as_str().unwrap(), "Which $one?", "B, \"now\"");
         assert_eq!(reply, "<send_user_message_question_reply>\n[{\"answer\":\"B, \\\"now\\\"\",\"question\":\"Which \\u0024one?\",\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"c1\\\",0]\"}]\n</send_user_message_question_reply>");
         assert_eq!(crate::prompt::asked(&reply).as_deref(), Some("B, \"now\""), "listed by the person's words");
-        prompt("t1", &reply);
         prompt("t1", "and one more thing");
+        prompt("t1", &reply);
         run(dir.path(), &a, &ev("s", "SessionStart", json!({"source": "compact"}))).unwrap();
         run(dir.path(), &a, &ev("s", "Stop", json!({"turn_id": "t1", "last_assistant_message": "done"}))).unwrap();
         assert_eq!(cards().iter().map(|r| r["item"].clone()).collect::<Vec<_>>(), c[1..].iter().map(|r| r["item"].clone()).collect::<Vec<_>>());
+        assert_eq!(read_json(&dir.path().join("answers/s.json"), Value::Null).unwrap()["prompt"], "and one more thing", "the answer is not the turn's question");
+        // Another conversation's words are not held up by these cards, and leave them for the person.
+        assert!(!crate::ask::held(dir.path(), "s"));
+        prompt("t1b", &format!("{} do this", crate::i18n::ai_f("typed-from-session", &[("session", "Codex 01a21a7e".into())])));
+        assert_eq!(cards().len(), 3);
         prompt("t2", "something new");
         assert!(cards().is_empty(), "a new turn leaves the old questions behind");
     }

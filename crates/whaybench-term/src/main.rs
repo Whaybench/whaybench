@@ -560,6 +560,8 @@ impl Relay {
                 // A first prompt: no other one until its session is known, or the agent waits again. A command may start
                 // no turn, and then the agent writes nothing.
                 if self.session.is_none() && !text.trim_start().starts_with('/') { self.set_waits(false); }
+                // The state is read again before the next: this one may have led to a permission dialog.
+                if answer { break; }
             }
         }
     }

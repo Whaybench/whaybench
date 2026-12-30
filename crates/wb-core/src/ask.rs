@@ -125,8 +125,9 @@ pub fn root_of(d: &crate::paths::Data, id: &str) -> Option<std::path::PathBuf> {
     crate::roots::all_of(d).into_iter().map(|r| r.root).find(|r| crate::paths::is_file(&request_file(r, id)))
 }
 
-/// Whether a question of this session is held for the person, to be answered by a prompt.
-pub fn held(data: &Path, sid: &str) -> bool { pending(data).iter().any(|r| r["via"] == "prompt" && r["session"] == sid) }
+/// Whether a question of this session is held for the person, to be answered by a prompt. One Codex asked while it works
+/// on (`beside_terminal`) holds nothing back.
+pub fn held(data: &Path, sid: &str) -> bool { pending(data).iter().any(|r| r["via"] == "prompt" && r["item"].is_null() && r["session"] == sid) }
 
 /// `answer` in the root the ask is in; an ask gone meanwhile (its Briefsafe closed) takes no answer.
 pub fn answer_in(d: &crate::paths::Data, id: &str, decision: &str, answers: &Value) -> Result<()> {
@@ -217,8 +218,9 @@ pub enum Clear<'a> {
     /// waits past it (Codex ends its turn right after holding it), and so does a subagent's ask.
     TurnEnded,
     /// A new prompt, with its turn: the held-back questions too; a subagent may still wait, and so does a question
-    /// Codex asked in this same turn (the person wrote more while it works).
-    Prompt(&'a Value),
+    /// Codex asked while it works, in this same turn (the person wrote more) or when another conversation's agent wrote
+    /// (None).
+    Prompt(Option<&'a Value>),
     /// The session starts or ends: everything.
     All,
     /// A subagent stopped: its asks.
@@ -231,7 +233,7 @@ pub fn clear_session(data: &Path, sid: &str, which: Clear) {
         let (held, sub) = (r["via"] == "prompt", !r["subagent"].is_null());
         let goes = match which {
             Clear::TurnEnded => !held && !sub,
-            Clear::Prompt(turn) => !sub && (r["item"].is_null() || r["turn"] != *turn),
+            Clear::Prompt(turn) => !sub && (r["item"].is_null() || turn.is_some_and(|t| r["turn"] != *t)),
             Clear::All => true,
             Clear::Subagent(a) => r["subagent"] == a,
         };
@@ -434,7 +436,7 @@ mod tests {
         assert_eq!(pending(&root).len(), 1, "a held-back question waits without a process");
         clear_session(&root, "s2", Clear::TurnEnded);
         assert_eq!(pending(&root).len(), 1, "a turn's end leaves a held-back question");
-        clear_session(&root, "s2", Clear::Prompt(&Value::Null));
+        clear_session(&root, "s2", Clear::Prompt(Some(&Value::Null)));
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         reader.join().unwrap();
         assert!(pending(&root).is_empty());

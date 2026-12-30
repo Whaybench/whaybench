@@ -9,7 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Questions Codex asks while it works on (`request_user_input_async`) show as cards in the answer panel
   too, one a question, also those answered in words only. The answer goes to Codex at once, in its own form, and its
   terminal takes the question off; answered in the terminal, the card goes. A card stays after Codex's turn ends, when
-  the terminal's list is gone, until it is answered or closed or a new request is sent.
+  the terminal's list is gone, until it is answered or closed or you send a new request. It comes to the front without
+  taking the keyboard, waits behind a permission request, and holds up no other conversation's message.
 - Apps inside are offered fifo-v1, so a game drawn with Vulkan (Godot, for one) has its pictures shown in order, one a
   frame. While the window is minimized, the pictures queued this way go on at about 10 a second, so an app waiting for
   their turn does not hang.

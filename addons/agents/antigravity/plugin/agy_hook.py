@@ -184,7 +184,7 @@ def interrupted(status, now):
     sid = status.get("conversation_id") or ""
     if status.get("agent_state") != "idle" or not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
         return None
-    if status.get("task_count") or any(s.get("status") == "running" for s in status.get("subagents") or []):
+    if status.get("task_count") or any(isinstance(s, dict) and s.get("status") == "running" for s in status.get("subagents") or []):
         return None
     data = os.environ.get("WHAYBENCH_DATA_DIR") or os.path.expanduser("~/.local/share/whaybench")
     try:

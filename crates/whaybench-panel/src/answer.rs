@@ -271,8 +271,8 @@ fn fill_card(outer: &gtk::Box, d: &Data, ask: &Value) {
     // The keys go to the question at once; a permission waits for a press, so a stray Enter allows nothing.
     // A question without options: to the line for its answer.
     if question {
-        let parts: Vec<gtk::Widget> = card.observe_children().into_iter().flatten().filter_map(|c| c.downcast::<gtk::Widget>().ok()).collect();
-        if let Some(first) = parts.iter().find(|w| w.is::<gtk::CheckButton>()).or_else(|| parts.iter().find(|w| w.is::<gtk::Entry>())) { first.grab_focus(); }
+        let first = card.observe_children().into_iter().flatten().filter_map(|c| c.downcast::<gtk::Widget>().ok()).find(|w| w.is::<gtk::CheckButton>() || w.is::<gtk::Entry>());
+        if let Some(first) = first { first.grab_focus(); }
     }
 }
 
@@ -452,7 +452,12 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
         let shown = card_of.borrow().clone();
         if !asks.iter().any(|a| Some(id_of(a)) == shown) {
             let mine = if asks.is_empty() { Vec::new() } else { sessions::target(&d).map(|s| records::lineage(&d, &s)).unwrap_or_default() };
-            let next = asks.iter().find(|a| a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))).or(asks.first());
+            // What an agent stands still for comes before a question asked while it works on.
+            let first_of = |waits: bool| {
+                let of = || asks.iter().filter(move |a| a["item"].is_null() == waits);
+                of().find(|a| a["session"].as_str().is_some_and(|s| mine.iter().any(|m| m == s))).or_else(|| of().next())
+            };
+            let next = first_of(true).or_else(|| first_of(false));
             match next {
                 Some(a) => {
                     fill_card(&card, &d, a);
@@ -463,7 +468,8 @@ pub fn build(win: &gtk::ApplicationWindow, d: Data) {
                     card_room.set_visible(true);
                     grip.set_visible(true);
                     split.set_position(natural.min(260));
-                    status::focus_app(&d, "dev.whaybench.answer");
+                    // A question asked while the agent works on comes at any time: it must not take the keys from someone typing.
+                    if a["item"].is_null() { status::focus_app(&d, "dev.whaybench.answer"); } else { status::front_app(&d, "dev.whaybench.answer"); }
                 }
                 None => {
                     // Once a card goes (answered here or elsewhere), its room goes too and the answer is loaded
