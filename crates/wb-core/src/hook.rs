@@ -35,6 +35,8 @@ fn handle(data: &Path, a: &Agent, event: &Value) -> Result<Value> {
     let sid = safe_id(text(event, "session_id")?)?;
     let name = text(event, "hook_event_name")?;
     if !EVENTS.contains(&name) { return Err("unsupported hook event".into()); }
+    // A subagent an API error ended: Claude Code sends this in place of its SubagentStop, and the session works on.
+    let name = if name == "StopFailure" && event["agent_id"].is_string() { "SubagentStop" } else { name };
     // The session list shows what the person asked: neither commands nor Whaybench's own requests.
     let prompt = if name == "UserPromptSubmit" { Some(text(event, "prompt")?) } else { None };
     // Another agent's message counts too: `ctl` types it only into a conversation an open tab shows, so one the person
@@ -1153,6 +1155,11 @@ mod tests {
         run(dir.path(), &a, &ev("s", "Stop", json!({"turn_id": "t1", "last_assistant_message": "done"}))).unwrap();
         assert_eq!(compacted().as_deref(), Some("done"), "none was running");
         prompt("t1", "again");
+        run(dir.path(), &a, &ev("s", "SubagentStart", json!({"agent_id": "sub"}))).unwrap();
+        assert_eq!(crate::sessions::subagents_running(&d, "s").len(), 1);
+        run(dir.path(), &a, &ev("s", "StopFailure", json!({"agent_id": "sub", "error": "server_error"}))).unwrap();
+        assert!(crate::sessions::subagents_running(&d, "s").is_empty());
+        assert_eq!(crate::sessions::state_of(&d, "s").as_deref(), Some("working"), "only the subagent ended");
         run(dir.path(), &a, &ev("s", "StopFailure", json!({"error": "server_error"}))).unwrap();
         assert_eq!(compacted().as_deref(), Some("done"), "an API error ended it");
         assert_eq!(cards().iter().map(|r| r["item"].clone()).collect::<Vec<_>>(), c[1..].iter().map(|r| r["item"].clone()).collect::<Vec<_>>());
