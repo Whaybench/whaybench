@@ -183,10 +183,7 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
             // leaves it off the context, and asked then it is unknown (0): the frame drawn whole. bind() only sizes the
             // surface and wraps it; drawing makes it current. Made current here (patches/smithay-winit-make-current.patch).
             let age = if let Some(s) = &mut straight {
-                match s.picture(backend.renderer(), size) {
-                    Ok(_) => usize::from(!s.blank),
-                    Err(e) => { by_driver(&mut straight, &output, state, &e); 0 }
-                }
+                s.age(size)
             } else {
                 let _ = backend.bind();
                 let current = backend.make_current();
@@ -195,7 +192,7 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
             // A frame that cannot be drawn is left out and tried again: stopping here would take every panel with it.
             let drawn: Result<_, String> = 'frame: {
                 let bound = match &mut straight {
-                    Some(s) => { let r = backend.renderer(); s.picture(r, size).and_then(|p| r.bind(p).map_err(|e| format!("{e:?}"))).map(|f| (r, f)) }
+                    Some(s) => { let r = backend.renderer(); s.picture(r).and_then(|p| r.bind(p).map_err(|e| format!("{e:?}"))).map(|f| (r, f)) }
                     None => backend.bind().map_err(|e| format!("{e:?}")),
                 };
                 let (renderer, mut framebuffer) = match bound { Ok(b) => b, Err(e) => break 'frame Err(e) };
@@ -216,12 +213,17 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
             };
             let drawn = drawn.and_then(|damage| if damage.is_empty() { Ok(false) } else if let Some(s) = &mut straight {
                 // winit asks for the frame callback only when a commit follows: one never sent would hold every redraw back.
-                s.read(backend.renderer(), &damage).and_then(|at| { backend.window().pre_present_notify(); s.show(at, &damage) }).map(|_| true).or_else(|e| { by_driver(&mut straight, &output, state, &e); Ok(false) })
+                s.read(backend.renderer(), &damage).and_then(|at| { backend.window().pre_present_notify(); s.show(at, &damage) }).map(|_| true)
             } else { backend.submit(Some(&damage)).map(|_| true).map_err(|e| format!("{e:?}")) });
             let sent = match drawn {
                 Ok(sent) => { frame_failing = false; sent }
                 Err(e) => {
-                    if !std::mem::replace(&mut frame_failing, true) { record::error("screen", "frame not drawn", &[("error", e)]); }
+                    // From here on the driver hands them over, the next one whole: turned over, all of it is damage.
+                    if straight.take().is_some() {
+                        record::warn("screen", "pictures handed over by the driver", &e, &[]);
+                        output.change_current_state(None, Some(Transform::Flipped180), None, None);
+                        state.redraw = true;
+                    } else if !std::mem::replace(&mut frame_failing, true) { record::error("screen", "frame not drawn", &[("error", e)]); }
                     idle.set(true);
                     return;
                 }
@@ -248,14 +250,6 @@ pub fn init_window(event_loop: &mut EventLoop<'static, App>, state: &mut App, ow
         }
     }})?;
     Ok(after_turn)
-}
-
-/// Handing the pictures over straight failed: the driver does it from here on, the next one whole.
-fn by_driver(straight: &mut Option<Straight>, output: &Output, state: &mut App, why: &str) {
-    record::warn("screen", "pictures handed over by the driver", why, &[]);
-    *straight = None;
-    output.change_current_state(None, Some(Transform::Flipped180), None, None);
-    state.redraw = true;
 }
 
 fn edge_cursor(e: &crate::layout::Edges) -> CursorIcon {

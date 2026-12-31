@@ -7,11 +7,11 @@ use std::{cell::RefCell, os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd}, rc::Rc, sy
 
 use smithay::{
     backend::{allocator::Fourcc, renderer::{Offscreen, gles::{GlesRenderer, GlesTexture, ffi}}, winit::WinitGraphicsBackend},
-    reexports::winit::{raw_window_handle::{RawDisplayHandle, RawWindowHandle}},
+    reexports::winit::raw_window_handle::{RawDisplayHandle, RawWindowHandle},
     utils::{Physical, Rectangle, Size},
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, backend::{Backend, ObjectId}, delegate_noop,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, backend::{Backend, ObjectId, WaylandError}, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{wl_buffer::{self, WlBuffer}, wl_registry::{self, WlRegistry}, wl_shm::{self, WlShm}, wl_shm_pool::WlShmPool, wl_surface::WlSurface},
 };
@@ -35,7 +35,7 @@ struct Buffer {
     len: usize,
     /// The desktop still reads it.
     busy: Arc<AtomicBool>,
-    /// The rows (from, to) that changed since it was last written.
+    /// The rows (from, to) that changed since it was last written; (height, 0) for none.
     stale: (i32, i32),
 }
 
@@ -47,21 +47,24 @@ impl Drop for Buffer {
     }
 }
 
+/// The stale rows of a picture `h` high and those of `damage`, as one range.
+fn with_rows(stale: (i32, i32), damage: &[Rectangle<i32, Physical>], h: i32) -> (i32, i32) {
+    damage.iter().fold(stale, |(from, to), r| (from.min(r.loc.y.max(0)), to.max((r.loc.y + r.size.h).min(h))))
+}
+
 /// More than this and the desktop is waited for, as eglSwapBuffers does.
 const BUFFERS: usize = 4;
 
 pub struct Straight {
     buffers: Vec<Buffer>,
+    /// Of the size before: the desktop still shows one until the next commit.
+    old: Vec<Buffer>,
     /// What the window is drawn into, kept from frame to frame.
     picture: Option<GlesTexture>,
     size: Size<i32, Physical>,
-    /// The picture is new: nothing of a frame before is in it.
-    pub blank: bool,
-    fbo: u32,
     shm: WlShm,
     surface: WlSurface,
     queue: EventQueue<Events>,
-    conn: Connection,
     /// Last, so dropped last: the window and the connection the objects above are of.
     _backend: Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>,
 }
@@ -86,45 +89,48 @@ impl Straight {
         let surface = WlSurface::from_id(&conn, id.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         let (globals, queue) = registry_queue_init::<Events>(&conn).map_err(|e| e.to_string())?;
         let shm = globals.bind(&queue.handle(), 1..=1, ()).map_err(|e| e.to_string())?;
-        Ok(Self { buffers: Vec::new(), picture: None, size: Size::default(), blank: true, fbo: 0, shm, surface, queue, conn, _backend: backend.clone() })
+        Ok(Self { buffers: Vec::new(), old: Vec::new(), picture: None, size: Size::default(), shm, surface, queue, _backend: backend.clone() })
     }
 
-    /// The picture to draw a window of this size into.
-    pub fn picture(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>) -> Result<&mut GlesTexture, String> {
-        if self.size != size || self.picture.is_none() {
-            self.buffers.clear();
-            self.picture = None;
-            (self.size, self.blank) = (size, true);
+    /// How old what the picture holds is, for a window of this size: 1, the frame before, or 0, nothing yet.
+    pub fn age(&mut self, size: Size<i32, Physical>) -> usize {
+        if self.size != size {
+            self.old.append(&mut self.buffers);
+            (self.picture, self.size) = (None, size);
         }
+        usize::from(!self.buffers.is_empty())
+    }
+
+    /// The picture to draw the window into.
+    pub fn picture(&mut self, renderer: &mut GlesRenderer) -> Result<&mut GlesTexture, String> {
         match &mut self.picture {
             Some(p) => Ok(p),
-            none => Ok(none.insert(renderer.create_buffer(Fourcc::Argb8888, (size.w, size.h).into()).map_err(|e| format!("{e:?}"))?)),
+            none => Ok(none.insert(renderer.create_buffer(Fourcc::Argb8888, (self.size.w, self.size.h).into()).map_err(|e| format!("{e:?}"))?)),
         }
     }
 
     /// Reads the picture drawn into shared memory, `damage` being what changed since the last one: which buffer has it.
     pub fn read(&mut self, renderer: &mut GlesRenderer, damage: &[Rectangle<i32, Physical>]) -> Result<usize, String> {
         let picture = self.picture.as_ref().ok_or("nothing drawn")?.tex_id();
-        self.blank = false;
-        let rows = damage.iter().fold((i32::MAX, 0), |(a, z), r| (a.min(r.loc.y), z.max(r.loc.y + r.size.h)));
-        for b in &mut self.buffers { b.stale = (b.stale.0.min(rows.0), b.stale.1.max(rows.1)); }
+        let Size { w, h, .. } = self.size;
+        for b in &mut self.buffers { b.stale = with_rows(b.stale, damage, h); }
         let at = self.free()?;
-        let (Size { w, h, .. }, b) = (self.size, &mut self.buffers[at]);
-        let (from, to) = (b.stale.0.max(0), b.stale.1.min(h));
-        let fbo = &mut self.fbo;
+        let b = &mut self.buffers[at];
+        let (from, to) = b.stale;
         // SAFETY: `from..to` lies within the picture's `h` rows, and the mapping holds `h` rows of `w` 4-byte pixels.
         let error = renderer.with_context(|gl| unsafe {
             while gl.GetError() != ffi::NO_ERROR {}
-            if *fbo == 0 { gl.GenFramebuffers(1, fbo); }
-            gl.BindFramebuffer(ffi::FRAMEBUFFER, *fbo);
+            let mut fbo = 0;
+            gl.GenFramebuffers(1, &mut fbo);
+            gl.BindFramebuffer(ffi::FRAMEBUFFER, fbo);
             gl.FramebufferTexture2D(ffi::FRAMEBUFFER, ffi::COLOR_ATTACHMENT0, ffi::TEXTURE_2D, picture, 0);
-            gl.BindBuffer(ffi::PIXEL_PACK_BUFFER, 0);
             gl.ReadPixels(0, from, w, to - from, ffi::BGRA_EXT, ffi::UNSIGNED_BYTE, b.at.byte_add(from as usize * w as usize * 4));
             gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
+            gl.DeleteFramebuffers(1, &fbo);
             gl.GetError()
         }).map_err(|e| format!("{e:?}"))?;
         if error != ffi::NO_ERROR { return Err(format!("glReadPixels: {error:#x}")); }
-        b.stale = (i32::MAX, 0);
+        b.stale = (h, 0);
         Ok(at)
     }
 
@@ -135,7 +141,12 @@ impl Straight {
         self.surface.attach(Some(&b.wl), 0, 0);
         for d in damage { self.surface.damage_buffer(d.loc.x, d.loc.y, d.size.w, d.size.h); }
         self.surface.commit();
-        self.conn.flush().map_err(|e| e.to_string())
+        self.old.clear();
+        match self.queue.flush() {
+            // The desktop is slow to read: winit's loop sends the rest.
+            Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+            r => r.map_err(|e| e.to_string()),
+        }
     }
 
     /// A buffer the desktop does not read.
@@ -170,5 +181,18 @@ impl Straight {
         let wl = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &events, busy.clone());
         pool.destroy();
         Ok(Buffer { wl, at, len, busy, stale: (0, h) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_buffer_left_out_of_a_frame_takes_its_rows_the_next_time() {
+        let rows = |y, h| [Rectangle::<i32, Physical>::new((5, y).into(), (10, h).into())];
+        let clean = (100, 0);
+        assert_eq!(with_rows((0, 100), &rows(10, 5), 100), (0, 100), "a new buffer is read whole");
+        assert_eq!(with_rows(with_rows(clean, &rows(60, 5), 100), &rows(10, 5), 100), (10, 65), "both frames' rows");
+        assert_eq!(with_rows(clean, &rows(-20, 500), 100), (0, 100), "never past the picture");
     }
 }
