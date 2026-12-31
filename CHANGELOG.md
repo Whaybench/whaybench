@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Under WSL a big window no longer stutters as much: its picture goes to the desktop straight, in about half the time.
+  The graphics driver copied the whole of it several times for each frame.
+
 ## [0.10.12] - 2026-12-31
 
 ### Fixed

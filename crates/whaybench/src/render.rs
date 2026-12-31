@@ -46,6 +46,7 @@ render_elements! {
 }
 
 pub(crate) mod shots;
+mod straight;
 mod window;
 pub use window::init_window;
 
